@@ -517,7 +517,7 @@
       "eta": "2026-11-25",
       "delivered_at": "2026-11-24T11:25:00Z",
       "delay_reason": null,
-      "total_amount": 594.00,
+      "total_amount": 663.00,
       "notes": "Heavy-duty packaging and reusable pallets for the manufacturing facility."
     },
     {
@@ -532,7 +532,7 @@
       "eta": "2026-12-01",
       "delivered_at": "2026-11-30T13:50:00Z",
       "delay_reason": null,
-      "total_amount": 428.00,
+      "total_amount": 431.00,
       "notes": "Warehouse replenishment shipment. All three line items were received and checked."
     },
     {
@@ -702,15 +702,15 @@
       "order_id": "ORD-2004",
       "sku": "SKU-1008",
       "quantity": 2,
-      "unit_price": 112.00,
-      "line_total": 224.00
+      "unit_price": 124.00,
+      "line_total": 248.00
     },
     {
       "order_id": "ORD-2004",
       "sku": "SKU-1025",
       "quantity": 5,
-      "unit_price": 74.00,
-      "line_total": 370.00
+      "unit_price": 83.00,
+      "line_total": 415.00
     },
     {
       "order_id": "ORD-2005",
@@ -730,8 +730,8 @@
       "order_id": "ORD-2005",
       "sku": "SKU-1028",
       "quantity": 6,
-      "unit_price": 18.00,
-      "line_total": 108.00
+      "unit_price": 18.50,
+      "line_total": 111.00
     },
     {
       "order_id": "ORD-2006",
