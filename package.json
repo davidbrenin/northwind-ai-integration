@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "validate:seed": "tsx scripts/validate-seed.ts",
+    "seed": "tsx scripts/seed.ts"
   },
   "dependencies": {
     "next": "16.5.3",
