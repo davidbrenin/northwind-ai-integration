@@ -77,7 +77,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
   function extractExplicitItems(body: string) {
     const items: { sku: string; quantity: number }[] = [];
     const unresolvedSkus: string[] = [];
-    const skuPattern = /\\bSKU-[A-Z0-9-]+\\b/gi;
+    const skuPattern = /\bSKU-[A-Z0-9-]+\b/gi;
     for (const match of body.matchAll(skuPattern)) {
       const sku = match[0].toUpperCase();
       const start = match.index ?? 0;
@@ -85,10 +85,10 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       const before = body.slice(Math.max(0, start - 70), start);
       const after = body.slice(end, Math.min(body.length, end + 35));
       const beforeQuantity =
-        before.match(/(?:qty|quantity)\\s*(?:of|:|=)?\\s*(\\d+)\\s*$/i) ??
-        before.match(/(\\d+)\\s*(?:[a-z][a-z-]*\\s+){0,2}of\\s*$/i) ??
-        before.match(/(\\d+)\\s*$/);
-      const afterQuantity = after.match(/^\\s*(?:x|×)\\s*(\\d+)\\b/i);
+        before.match(/(?:qty|quantity)\s*(?:of|:|=)?\s*(\d+)\s*$/i) ??
+        before.match(/(\d+)\s*(?:[a-z][a-z-]*\s+){0,2}of\s*$/i) ??
+        before.match(/(\d+)\s*$/);
+      const afterQuantity = after.match(/^\s*(?:x|×)\s*(\d+)\b/i);
       const quantityText = beforeQuantity?.[1] ?? afterQuantity?.[1];
       const quantity = quantityText ? Number(quantityText) : NaN;
       if (Number.isSafeInteger(quantity) && quantity > 0) {
