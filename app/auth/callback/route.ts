@@ -14,10 +14,11 @@ export async function GET(request: NextRequest) {
   else if (tokenHash && ["invite","magiclink","email"].includes(type || "")) authError = (await supabase.auth.verifyOtp({ token_hash: tokenHash, type: type as "invite" | "magiclink" | "email" })).error;
   else return NextResponse.redirect(failure);
   if (authError) return NextResponse.redirect(failure);
-  const { data } = await supabase.auth.getClaims();
-  const subject = data?.claims?.sub;
-  const email = typeof data?.claims?.email === "string" ? data.claims.email.toLowerCase() : null;
-  if (!subject || !email || data?.claims?.email_verified !== true) return NextResponse.redirect(new URL("/login?error=email_unverified", request.url));
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  const user = userData.user;
+  const subject = user?.id;
+  const email = user?.email?.toLowerCase() || null;
+  if (userError || !subject || !email || !user?.email_confirmed_at) return NextResponse.redirect(new URL("/login?error=email_unverified", request.url));
   const serviceUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (serviceUrl && serviceKey) {
