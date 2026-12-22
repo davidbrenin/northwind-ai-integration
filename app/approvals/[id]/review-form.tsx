@@ -1,0 +1,8 @@
+import { submitApprovalReview } from "@/app/approvals/[id]/actions";
+export function ReviewForm({ approvalId, draftReply, disabled }: { approvalId: string; draftReply: string; disabled: boolean }) {
+  return <form action={submitApprovalReview} className="space-y-5"><input type="hidden" name="approval_id" value={approvalId} />
+    <div><label htmlFor="draft_reply" className="mb-2 block text-xs font-semibold text-slate-700">Customer reply draft</label><textarea id="draft_reply" name="draft_reply" required defaultValue={draftReply} rows={12} disabled={disabled} className="w-full rounded-xl border border-slate-300 bg-white p-4 text-sm leading-6 text-slate-800 outline-none focus:border-[#24745e] focus:ring-2 focus:ring-[#24745e]/15 disabled:bg-slate-50" /><p className="mt-2 text-xs text-slate-400">Edit before recording a decision. This does not send an email.</p></div>
+    <div><label htmlFor="review_notes" className="mb-2 block text-xs font-semibold text-slate-700">Internal review notes (optional)</label><textarea id="review_notes" name="review_notes" rows={3} disabled={disabled} className="w-full rounded-xl border border-slate-300 bg-white p-3 text-sm outline-none focus:border-[#24745e] focus:ring-2 focus:ring-[#24745e]/15" placeholder="Record why this decision was made..." /></div>
+    {!disabled ? <div className="flex flex-wrap gap-3"><button name="decision" value="approved" className="rounded-lg bg-[#123b35] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1b5549]">Approve draft</button><button name="decision" value="rejected" className="rounded-lg border border-rose-200 bg-white px-5 py-3 text-sm font-semibold text-rose-700 hover:bg-rose-50">Reject</button></div> : null}
+  </form>;
+}
