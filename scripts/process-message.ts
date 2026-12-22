@@ -87,7 +87,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       const beforeQuantity =
         before.match(/(?:qty|quantity)\s*(?:of|:|=)?\s*(\d+)\s*$/i) ??
         before.match(/(\d+)\s*(?:[a-z][a-z-]*\s+){0,2}of\s*$/i) ??
-        before.match(/(\d+)\s*$/);
+        before.match(/(\d+)\s*(?:cases?|rolls?|units?|pieces?|pcs?|boxes?|packs?|pallets?|bottles?|sets?)\s*$/i);
       const afterQuantity = after.match(/^\s*(?:x|×)\s*(\d+)\b/i);
       const quantityText = beforeQuantity?.[1] ?? afterQuantity?.[1];
       const quantity = quantityText ? Number(quantityText) : NaN;
