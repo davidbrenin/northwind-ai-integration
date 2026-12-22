@@ -14,12 +14,11 @@ An AI-assisted B2B operations workspace for a fictional wholesale distributor. T
 
 ## Local setup
 
-1. Run `npm install`.
+1. Run `npm install` (this installs the pinned SSR dependency and updates `package-lock.json`).
 2. Copy `.env.example` to `.env.local`.
 3. Set `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `GROQ_API_KEY`, and `NEXT_PUBLIC_SITE_URL` (for local development, `http://localhost:3000`).
-4. Install the pinned SSR package and refresh the lockfile with `npm install`.
 5. Ensure the SQL in `supabase/staff_auth_and_approval_review.sql` has been applied to the Supabase project.
-6. Start the dashboard with `npm run dev`.
+5. Start the dashboard with `npm run dev`.
 
 
 Keep `SUPABASE_SERVICE_ROLE_KEY` and `GROQ_API_KEY` server-side only. Never prefix either with `NEXT_PUBLIC_`, commit `.env.local`, or expose these values in browser code.
