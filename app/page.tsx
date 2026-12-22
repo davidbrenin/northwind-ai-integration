@@ -15,6 +15,7 @@ function dateLabel(value: string | null) {
   return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(date);
 }
 function money(value: number | string | null) {
+  if (value === null || value === "") return "—";
   const amount = Number(value);
   if (!Number.isFinite(amount)) return "—";
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(amount);
