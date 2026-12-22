@@ -1,5 +1,7 @@
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 
+export const instant = false;
+
 type Message = { id: string; from_name: string | null; from_email: string | null; subject: string | null; body: string | null; received_at: string | null; status: string | null; assigned_to: string | null };
 type Approval = { id: string; message_id: string; status: string | null; draft_reply: string | null; internal_summary: string | null; proposed_items: unknown; total_amount: number | string | null; created_at: string | null; reviewer: string | null };
 type Order = { id: string; company_id: string; po_number: string | null; order_date: string | null; status: string | null; carrier: string | null; tracking_number: string | null; eta: string | null; total_amount: number | string | null };
