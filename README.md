@@ -1,36 +1,33 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Northwind AI Integration
 
-## Getting Started
+An AI-assisted B2B operations workspace for a fictional wholesale distributor. The system brings customer messages, approvals, quotes, orders, inventory, account context and AI execution records into one operational application.
 
-First, run the development server:
+## Current application
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+- Next.js 16 App Router dashboard.
+- Server-side Supabase reads using the anon/public key.
+- Operational overview for inbound messages, pending approvals, orders, inventory and customer accounts.
+- Explicit database query error states rather than fabricated fallback metrics.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Local setup
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. Run npm install.
+2. Copy .env.example to .env.local.
+3. Set SUPABASE_URL and SUPABASE_ANON_KEY to the project URL and anon/public key from Supabase.
+4. Start the app with npm run dev.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Never put the Supabase service-role key in browser code or expose it through a NEXT_PUBLIC_ variable. The dashboard currently uses the anon key, so Supabase Row Level Security (RLS) must be enabled and correctly configured before the app is exposed to real customer data or deployed publicly. Authentication and role-based access controls are required before production use.
 
-## Learn More
+## Seed data
 
-To learn more about Next.js, take a look at the following resources:
+- Run npm run validate:seed to validate the local JSON seed files.
+- Run npm run seed only against a development database after reviewing the seed script and target project.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The seed data is fictional demonstration data. Do not replace it with real customer records until authentication, authorization, retention and audit controls are in place.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Business-system design principles
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Database records and deterministic business rules are authoritative.
+- AI may extract, classify, summarize and propose actions.
+- Human approval is required for consequential customer-facing or financial actions.
+- AI-generated outputs must be traceable to their source records and execution logs.
