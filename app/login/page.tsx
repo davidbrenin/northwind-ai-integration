@@ -1,4 +1,7 @@
 import { requestLoginLink } from "@/app/login/actions";
+
+export const instant = false;
+
 const messages: Record<string,string> = {
   configuration: "Supabase is not configured. Check the local environment variables.",
   invalid_email: "Enter a valid email address.",
@@ -6,6 +9,7 @@ const messages: Record<string,string> = {
   not_staff: "This account is not linked to a Northwind staff profile.",
   email_unverified: "Verify your email address before continuing.",
 };
+
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; sent?: string }> }) {
   const params = await searchParams;
   return <main className="flex min-h-screen items-center justify-center bg-[#f6f8fb] px-5 py-10"><section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
