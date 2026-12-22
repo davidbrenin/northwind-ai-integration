@@ -5,7 +5,9 @@ An AI-assisted B2B operations workspace for a fictional wholesale distributor. T
 ## Current application
 
 - Next.js 16 App Router dashboard.
-- Server-side Supabase reads using the anon/public key.
+- Cookie-backed Supabase SSR authentication for invited staff.
+- Staff-only access to customer messages and approval records, enforced with database RLS.
+- Editable AI response drafts with atomic approve/reject decisions and audit logging.
 - Operational overview for inbound messages, pending approvals, orders, inventory and customer accounts.
 - Explicit database query error states rather than fabricated fallback metrics.
 - Controlled message-intake analysis using Groq's `openai/gpt-oss-120b` model and strict JSON Schema output.
@@ -14,19 +16,22 @@ An AI-assisted B2B operations workspace for a fictional wholesale distributor. T
 
 1. Run `npm install`.
 2. Copy `.env.example` to `.env.local`.
-3. Set `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and `GROQ_API_KEY`.
-4. Start the dashboard with `npm run dev`.
+3. Set `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `GROQ_API_KEY`, and `NEXT_PUBLIC_SITE_URL` (for local development, `http://localhost:3000`).
+4. Install the pinned SSR package and refresh the lockfile with `npm install`.
+5. Ensure the SQL in `supabase/staff_auth_and_approval_review.sql` has been applied to the Supabase project.
+6. Start the dashboard with `npm run dev`.
+
 
 Keep `SUPABASE_SERVICE_ROLE_KEY` and `GROQ_API_KEY` server-side only. Never prefix either with `NEXT_PUBLIC_`, commit `.env.local`, or expose these values in browser code.
 
-The dashboard reads through the anon/publishable key. The processing script uses the service-role key for server-side database operations. The service role bypasses RLS and must never be exposed to untrusted callers. The current public dashboard policies are demo-only and are not suitable for real customer data.
+The dashboard uses cookie-backed staff sessions and the publishable/anon key. The auth callback uses the service-role key only on the server to link a verified Supabase Auth email to an existing `staff_users` record with the same email. The AI processing script also uses the service-role key for server-side processing. The service role bypasses RLS and must never be exposed to browser code or untrusted callers. The SQL migration removes anonymous read access to inbound messages and approvals.
 
 ## Seed data
 
 - Run `npm run validate:seed` to validate the local JSON seed files.
 - Run `npm run seed` only against a development database after reviewing the seed script and target project.
 
-The seed data is fictional demonstration data. Do not replace it with real customer records until authentication, authorization, retention and audit controls are in place.
+The seed data is fictional demonstration data. Do not replace it with real customer records until retention and broader operational controls are reviewed.
 
 ## AI message processing
 
