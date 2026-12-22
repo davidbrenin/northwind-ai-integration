@@ -74,6 +74,32 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
     return values.length ? values.map((value) => `- ${value}`).join("\n") : "- None identified";
   }
 
+  function extractExplicitItems(body: string) {
+    const items: { sku: string; quantity: number }[] = [];
+    const unresolvedSkus: string[] = [];
+    const skuPattern = /\\bSKU-[A-Z0-9-]+\\b/gi;
+    for (const match of body.matchAll(skuPattern)) {
+      const sku = match[0].toUpperCase();
+      const start = match.index ?? 0;
+      const end = start + match[0].length;
+      const before = body.slice(Math.max(0, start - 70), start);
+      const after = body.slice(end, Math.min(body.length, end + 35));
+      const beforeQuantity =
+        before.match(/(?:qty|quantity)\\s*(?:of|:|=)?\\s*(\\d+)\\s*$/i) ??
+        before.match(/(\\d+)\\s*(?:[a-z][a-z-]*\\s+){0,2}of\\s*$/i) ??
+        before.match(/(\\d+)\\s*$/);
+      const afterQuantity = after.match(/^\\s*(?:x|×)\\s*(\\d+)\\b/i);
+      const quantityText = beforeQuantity?.[1] ?? afterQuantity?.[1];
+      const quantity = quantityText ? Number(quantityText) : NaN;
+      if (Number.isSafeInteger(quantity) && quantity > 0) {
+        items.push({ sku, quantity });
+      } else {
+        unresolvedSkus.push(sku);
+      }
+    }
+    return { items, unresolvedSkus };
+  }
+
   function buildDraft(input: {
     sender: string;
     intent: Analysis["intent"];
@@ -291,18 +317,33 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
 
     try {
       const { analysis, usage } = await analyzeMessage(message, company, products ?? [], policies ?? []);
+      const explicitExtraction = extractExplicitItems(message.body ?? "");
+      const sortItems = (items: { sku: string; quantity: number }[]) =>
+        [...items].sort((a, b) => a.sku.localeCompare(b.sku) || a.quantity - b.quantity);
+      const modelItems = sortItems(analysis.items.map((item) => ({ sku: item.sku.toUpperCase(), quantity: item.quantity })));
+      const sourceItems = sortItems(explicitExtraction.items);
+      const extractionVerified =
+        explicitExtraction.unresolvedSkus.length === 0 &&
+        JSON.stringify(modelItems) === JSON.stringify(sourceItems);
+      if (!extractionVerified) {
+        analysis.items = [];
+        analysis.confidence = "low";
+        analysis.missing_information.push(
+          "The product and quantity extraction could not be independently verified against the message. Please confirm each SKU and quantity."
+        );
+      }
       const productBySku = new Map((products ?? []).map((product: any) => [product.sku, product]));
       const blockers: string[] = [];
       const pricedItems: any[] = [];
       let total = 0;
-      let totalIsReliable = Boolean(company && company.account_status === "active" && company.price_tier);
+      let subtotalIsReliable = Boolean(company && company.account_status === "active" && company.price_tier);
 
       if (!company) {
         blockers.push("Sender email did not match a known customer contact. Confirm the customer account before using account pricing.");
-        totalIsReliable = false;
+        subtotalIsReliable = false;
       } else if (company.account_status !== "active") {
         blockers.push(`Customer account ${company.id} is ${company.account_status}; new orders and quotations require account review.`);
-        totalIsReliable = false;
+        subtotalIsReliable = false;
       }
 
       if (analysis.injection_attempt) {
@@ -324,7 +365,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
             note: "SKU was not found in the active product catalog. Staff verification required.",
           });
           blockers.push(`SKU ${requested.sku} is not in the active product catalog.`);
-          totalIsReliable = false;
+          subtotalIsReliable = false;
           continue;
         }
 
@@ -338,19 +379,16 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
 
         if (!validQuantity) {
           blockers.push(`Quantity for ${requested.sku} is invalid or ambiguous.`);
-          totalIsReliable = false;
+          subtotalIsReliable = false;
         }
         if (!moqMet) {
           blockers.push(`${requested.sku}: requested quantity ${requested.quantity} is below MOQ ${product.moq}. Do not silently increase it; obtain customer confirmation for any revised quantity.`);
-          totalIsReliable = false;
         }
         if (!stockSufficient) {
           blockers.push(`${requested.sku}: requested quantity ${requested.quantity} exceeds recorded stock of ${product.stock_qty}; warehouse allocation must be verified.`);
-          totalIsReliable = false;
         }
         if (product.hazmat) {
           blockers.push(`${requested.sku} is flagged as hazardous. Operations must verify permitted ground service, destination eligibility, documentation, and handling before any shipment commitment.`);
-          totalIsReliable = false;
         }
 
         if (lineTotal !== null) total += lineTotal;
@@ -375,15 +413,13 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
 
       if (analysis.intent === "rfq" && !analysis.items.length) {
         blockers.push("The request appears to seek a quotation, but no product SKU and quantity pair could be confidently extracted.");
-        totalIsReliable = false;
+        subtotalIsReliable = false;
       }
       if (analysis.requested_ship_to && company) {
         blockers.push("The requested ship-to location differs or may differ from the account address. Confirm the complete destination and receiving requirements before freight estimation.");
-        totalIsReliable = false;
       }
       if (analysis.asks.some((ask) => /freight|shipping charge|delivery window|carrier|appointment/i.test(ask))) {
         blockers.push("Freight charges and carrier availability are not calculated by this intake step and require an operations estimate.");
-        totalIsReliable = false;
       }
 
       if (analysis.intent === "spam") {
@@ -407,7 +443,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         return;
       }
 
-      const merchandiseTotal = totalIsReliable && analysis.items.length ? Math.round(total * 100) / 100 : null;
+      const merchandiseTotal = subtotalIsReliable && analysis.items.length ? Math.round(total * 100) / 100 : null;
       const draftReply = buildDraft({
         sender: message.from_name || "",
         intent: analysis.intent,
@@ -429,6 +465,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       const output = {
         message_id: messageId,
         analysis,
+        extraction_verified: extractionVerified,
         customer_id: company?.id ?? null,
         proposed_items: pricedItems,
         blockers,
@@ -476,6 +513,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         intent: analysis.intent,
         customer: company?.name ?? "unmatched",
         injection_attempt: analysis.injection_attempt,
+        extraction_verified: extractionVerified,
         proposed_items: pricedItems,
         merchandise_total: merchandiseTotal,
         review_blockers: blockers,
