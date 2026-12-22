@@ -6,6 +6,7 @@ revoke all on table public.approvals, public.inbound_messages, public.staff_user
 grant select on table public.approvals, public.inbound_messages, public.staff_users, public.audit_log, public.companies, public.orders, public.products to authenticated;
 grant update on table public.approvals, public.inbound_messages to authenticated;
 grant insert on table public.audit_log to authenticated;
+grant usage, select on sequence public.audit_log_id_seq to authenticated;
 
 drop policy if exists "staff can read own profile" on public.staff_users;
 create policy "staff can read own profile" on public.staff_users for select to authenticated using (auth_user_id = (select auth.uid()));
