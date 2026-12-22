@@ -9,7 +9,7 @@ export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get("code");
   const tokenHash = request.nextUrl.searchParams.get("token_hash");
   const type = request.nextUrl.searchParams.get("type");
-  let authError;
+  let authError: Error | null = null;
   if (code) authError = (await supabase.auth.exchangeCodeForSession(code)).error;
   else if (tokenHash && ["invite","magiclink","email"].includes(type || "")) authError = (await supabase.auth.verifyOtp({ token_hash: tokenHash, type: type as "invite" | "magiclink" | "email" })).error;
   else return NextResponse.redirect(failure);
