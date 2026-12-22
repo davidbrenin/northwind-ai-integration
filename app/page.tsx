@@ -1,4 +1,5 @@
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { WorkspaceNav } from "@/components/workspace-nav";
 
 export const instant = false;
 
@@ -89,7 +90,7 @@ export default async function Home() {
     <div className="min-h-screen bg-[#f6f8fb] text-slate-900">
       <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 flex-col border-r border-slate-200 bg-white lg:flex">
         <div className="flex h-[76px] items-center gap-3 border-b border-slate-100 px-6"><div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#123b35] text-sm font-bold text-white">N</div><div><p className="text-sm font-bold tracking-tight text-slate-950">Northwind</p><p className="text-[11px] font-medium tracking-wide text-slate-500">OPERATIONS</p></div></div>
-        <div className="px-4 pt-7"><p className="px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Workspace</p><nav className="mt-3 space-y-1" aria-label="Main navigation">{[["Overview", "#overview"], ["Messages", "#messages"], ["Approvals", "#approvals"], ["Orders", "#orders"], ["Inventory", "#inventory"], ["Customers", "#customers"]].map(([label, href], index) => <a key={label} href={href} className={"flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition " + (index === 0 ? "bg-[#eaf2ef] text-[#174b40]" : "text-slate-600 hover:bg-slate-50 hover:text-slate-950")}><span className={"h-1.5 w-1.5 rounded-full " + (index === 0 ? "bg-[#24745e]" : "bg-slate-300")} />{label}</a>)}</nav></div>
+        <div className="px-4 pt-7"><p className="px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Workspace</p><WorkspaceNav /></div>
         <div className="mt-auto p-4"><div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80"><p className="text-xs font-semibold text-slate-800">AI operations layer</p><p className="mt-1 text-xs leading-5 text-slate-500">AI assists with decisions. Business rules and approval controls remain authoritative.</p></div><div className="mt-4 flex items-center gap-3 border-t border-slate-100 px-2 pt-4"><div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-200 text-xs font-bold text-slate-700">NW</div><div><p className="text-xs font-semibold text-slate-800">Northwind team</p><p className="text-[11px] text-slate-500">Demo workspace</p></div></div></div>
       </aside>
 
