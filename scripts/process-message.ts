@@ -377,6 +377,10 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         const stockSufficient = validQuantity && requested.quantity <= product.stock_qty;
         const lineTotal = validQuantity && Number.isFinite(unitPrice) ? Math.round(requested.quantity * unitPrice * 100) / 100 : null;
 
+        if (!Number.isFinite(unitPrice)) {
+          blockers.push(`No valid Tier ${company?.price_tier ?? "account"} price is recorded for ${requested.sku}; staff pricing verification is required.`);
+          subtotalIsReliable = false;
+        }
         if (!validQuantity) {
           blockers.push(`Quantity for ${requested.sku} is invalid or ambiguous.`);
           subtotalIsReliable = false;
