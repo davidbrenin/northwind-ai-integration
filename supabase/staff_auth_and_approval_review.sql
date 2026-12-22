@@ -2,7 +2,10 @@
 -- Staff identity is linked only after Supabase confirms the email address.
 drop policy if exists "Northwind demo public read" on public.approvals;
 drop policy if exists "Northwind demo public read" on public.inbound_messages;
-revoke all on table public.approvals, public.inbound_messages, public.staff_users, public.audit_log from anon;
+drop policy if exists "Northwind demo public read" on public.companies;
+drop policy if exists "Northwind demo public read" on public.orders;
+drop policy if exists "Northwind demo public read" on public.products;
+revoke all on table public.approvals, public.inbound_messages, public.staff_users, public.audit_log, public.companies, public.orders, public.products from anon;
 grant select on table public.approvals, public.inbound_messages, public.staff_users, public.audit_log, public.companies, public.orders, public.products to authenticated;
 grant update on table public.approvals, public.inbound_messages to authenticated;
 grant insert on table public.audit_log to authenticated;
