@@ -370,9 +370,10 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         }
 
         const validQuantity = Number.isInteger(requested.quantity) && requested.quantity > 0;
-        const unitPrice = company
-          ? Number(product[`tier_${String(company.price_tier).toLowerCase()}_price`])
+        const rawUnitPrice = company
+          ? product[`tier_${String(company.price_tier).toLowerCase()}_price`]
           : null;
+        const unitPrice = rawUnitPrice === null || rawUnitPrice === undefined ? NaN : Number(rawUnitPrice);
         const moqMet = validQuantity && requested.quantity >= product.moq;
         const stockSufficient = validQuantity && requested.quantity <= product.stock_qty;
         const lineTotal = validQuantity && Number.isFinite(unitPrice) ? Math.round(requested.quantity * unitPrice * 100) / 100 : null;
