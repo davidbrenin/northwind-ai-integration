@@ -109,7 +109,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
     const includedSkus = new Set<string>();
 
     // Exact SKU references take priority and are checked across active and inactive catalogue records.
-    const requestedSkus = [...new Set([...body.matchAll(/\\bSKU-[A-Z0-9-]+\\b/gi)].map((match) => match[0].toUpperCase()))];
+    const requestedSkus = [...new Set([...body.matchAll(/\bSKU-[A-Z0-9-]+\b/gi)].map((match) => match[0].toUpperCase()))];
     for (const sku of requestedSkus) {
       const product = products.find((item) => item.sku === sku);
       if (!product) continue;
