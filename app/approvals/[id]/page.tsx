@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getStaffContext } from "@/lib/supabase/staff";
 import { ReviewForm } from "@/app/approvals/[id]/review-form";
+
+export const instant = false;
 function money(value: number | string | null) { if (value === null) return "—"; return new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:2}).format(Number(value)); }
 export default async function ApprovalDetailPage({ params, searchParams }: { params: Promise<{id:string}>; searchParams: Promise<{error?:string;success?:string}> }) {
   const {id}=await params; const query=await searchParams; const {supabase,staff}=await getStaffContext();
