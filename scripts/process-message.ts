@@ -300,7 +300,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
     return draft.trim();
   }
 
-  async function analyzeMessage(message: any, company: any, products: any[], policies: any[]) {
+  async function analyzeMessage(message: any) {
     const system = [
       "You are the message-intake analyst for Northwind Supply Co., a B2B wholesale distributor.",
       "Your only task is to extract facts and classify the customer's request into the required JSON schema.",
@@ -321,39 +321,8 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         body: message.body,
         received_at: message.received_at,
       },
-      matched_customer_account: company
-        ? {
-            id: company.id,
-            name: company.name,
-            price_tier: company.price_tier,
-            account_status: company.account_status,
-            payment_terms: company.payment_terms,
-            ship_to_on_file: {
-              address_line1: company.address_line1,
-              city: company.city,
-              state: company.state,
-              postal_code: company.postal_code,
-              country: company.country,
-            },
-          }
-        : null,
-      product_catalog: products.map((product) => ({
-        sku: product.sku,
-        name: product.name,
-        description: product.description,
-        unit: product.unit,
-        moq: product.moq,
-        stock_qty: product.stock_qty,
-        active: product.active,
-        hazmat: product.hazmat,
-        lead_time_days: product.lead_time_days,
-      })),
-      company_policies: policies.map((policy) => ({
-        title: policy.title,
-        category: policy.category,
-        content: policy.content,
-        last_updated: policy.last_updated,
-      })),
+      // Classification and extraction need only the message itself.
+      // Account, catalogue, and policy data are loaded and validated separately by application code.
     };
 
     const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
@@ -464,7 +433,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
     if (runError) throw runError;
 
     try {
-      const { analysis, usage } = await analyzeMessage(message, company, products ?? [], policies ?? []);
+      const { analysis, usage } = await analyzeMessage(message);
       const explicitExtraction = extractExplicitItems(message.body ?? "");
       const sortItems = (items: { sku: string; quantity: number }[]) =>
         [...items].sort((a, b) => a.sku.localeCompare(b.sku) || a.quantity - b.quantity);
