@@ -88,7 +88,9 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         before.match(/(?:qty|quantity)\s*(?:of|:|=)?\s*(\d+)\s*$/i) ??
         before.match(/(\d+)\s*(?:[a-z][a-z-]*\s+){0,2}of\s*$/i) ??
         before.match(/(\d+)\s*(?:cases?|rolls?|units?|pieces?|pcs?|boxes?|packs?|pallets?|bottles?|sets?)\s*$/i);
-      const afterQuantity = after.match(/^\s*(?:x|×)\s*(\d+)\b/i);
+      const afterQuantity =
+        after.match(/^\s*(?:x|×)\s*(\d+)\b/i) ??
+        after.match(/^\s*(?:[:=–-]\s*)?(?:(?:qty|quantity)\s*(?:of|:|=)?\s*)?(\d+)\s*(?:cases?|rolls?|units?|pieces?|pcs?|boxes?|packs?|pallets?|bottles?|sets?)\b/i);
       const quantityText = beforeQuantity?.[1] ?? afterQuantity?.[1];
       const quantity = quantityText ? Number(quantityText) : NaN;
       if (Number.isSafeInteger(quantity) && quantity > 0) {
@@ -110,6 +112,8 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
 
     // Exact SKU references take priority and are checked across active and inactive catalogue records.
     const requestedSkus = [...new Set([...body.matchAll(/\bSKU-[A-Z0-9-]+\b/gi)].map((match) => match[0].toUpperCase()))];
+    const explicitlyRequestsAlternatives = /\b(alternative|alternatives|substitute|replacement|other options|similar products)\b/i.test(request);
+    const shouldExpandCategories = requestedSkus.length === 0 || explicitlyRequestsAlternatives;
     for (const sku of requestedSkus) {
       const product = products.find((item) => item.sku === sku);
       if (!product) continue;
@@ -131,7 +135,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       includedSkus.add(sku);
     }
 
-    if (/stretch\\s*(?:wrap|film)|pallet.{0,20}wrap/i.test(request)) {
+    if (shouldExpandCategories && /stretch\\s*(?:wrap|film)|pallet.{0,20}wrap/i.test(request)) {
       const requestsMachineFilm = /machine|automated|automatic pallet wrap/i.test(request);
       requestedGroups.push({
         label: "Stretch wrap and film",
@@ -142,7 +146,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
           : /hand|pre-stretched/i.test(product.name),
       });
     }
-    if (/carton.{0,20}tape|sealing tape|clear tape|packing tape/i.test(request)) {
+    if (shouldExpandCategories && /carton.{0,20}tape|sealing tape|clear tape|packing tape/i.test(request)) {
       requestedGroups.push({
         label: "Clear carton sealing tape",
         category: "Tape & Labels",
@@ -151,7 +155,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       });
     }
 
-    if (/pallet.{0,30}(?:identification|\bid\b|tag|label)|(?:identification|\bid\b|tag|label).{0,30}pallet|warehouse.{0,20}(?:pallet|identification)/i.test(request)) {
+    if (shouldExpandCategories && /pallet.{0,30}(?:identification|\\bid\\b|tag|label)|(?:identification|\bid\b|tag|label).{0,30}pallet|warehouse.{0,20}(?:pallet|identification)/i.test(request)) {
       requestedGroups.push({
         label: "Pallet identification labels",
         category: "Tape & Labels",
@@ -162,7 +166,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
           ),
       });
     }
-    if (/protective material|protective packaging|cushion|foam|void fill|edge protect/i.test(request)) {
+    if (shouldExpandCategories && /protective material|protective packaging|cushion|foam|void fill|edge protect/i.test(request)) {
       requestedGroups.push({
         label: "Protective packaging",
         category: "Protective Packaging",
@@ -546,10 +550,14 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         [...items].sort((a, b) => a.sku.localeCompare(b.sku) || a.quantity - b.quantity);
       const modelItems = sortItems(analysis.items.map((item) => ({ sku: item.sku.toUpperCase(), quantity: item.quantity })));
       const sourceItems = sortItems(explicitExtraction.items);
+      // Explicit SKU-and-quantity pairs parsed from the customer's message are the source of truth.
+      // The model is a secondary analyst; its omission must not erase an unambiguous literal pair.
       const extractionVerified =
         explicitExtraction.unresolvedSkus.length === 0 &&
-        JSON.stringify(modelItems) === JSON.stringify(sourceItems);
-      if (!extractionVerified) {
+        sourceItems.length > 0;
+      if (extractionVerified) {
+        analysis.items = sourceItems;
+      } else {
         analysis.items = [];
         analysis.confidence = "low";
         analysis.missing_information.push(
