@@ -221,7 +221,6 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       customer_questions: input.analysis.asks,
       requested_delivery_date: input.analysis.requested_delivery_date,
       requested_ship_to: input.analysis.requested_ship_to,
-      verified_catalog_options_for_unspecified_products: input.catalogOptions,
       verified_line_items: input.pricedItems.map((item) => ({
         sku: item.sku,
         quantity: item.quantity,
@@ -243,6 +242,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       "You write customer-facing draft replies for Northwind Supply Co., a B2B wholesale distributor.",
       "Write the complete customer reply, not an internal analysis, classification, or summary.",
       "Use only the verified facts in the supplied JSON. Do not invent or infer prices, products, stock, addresses, freight, taxes, carrier availability, delivery dates, appointments, approvals, or commitments.",
+      "Do not state or infer product specifications, product availability, prices, minimum order quantities, stock, lead times, or product comparisons. The application will append a verified catalogue section after your text. Keep your reply to a brief acknowledgement and non-product follow-up questions; do not create a product-details section or repeat catalogue facts.",
       "Answer the customer's questions directly where verified information exists.",
       "Exact SKU matches are authoritative catalogue lookups and must be addressed even when the product is inactive. For active exact-SKU matches, answer with the supplied account-tier price, MOQ, recorded stock, and lead time. For inactive or discontinued products, clearly state that the product is unavailable for new orders; do not present its stored price, MOQ, stock, or lead-time fields as an available offer or promise. If an inactive product has a supplied description identifying it as discontinued, use that fact.", 
       "When verified catalogue options are supplied for product categories the customer mentioned without exact SKUs, proactively present the relevant active options. For each option, show product name, SKU, pack size, account-tier unit price, minimum order quantity, recorded stock snapshot, and typical lead time when supplied. Group options by category and do not describe them as a final quote or reserved stock.",
@@ -297,7 +297,62 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
     if (typeof draft !== "string" || draft.trim().length < 80) {
       throw new Error("Groq returned an empty or incomplete customer reply.");
     }
-    return draft.trim();
+    return { draft: draft.trim(), usage: payload.usage ?? null };
+  }
+
+  function buildVerifiedCatalogSection(options: any[], customerMessage: string, priceTier: string | null) {
+    if (!options.length) return "";
+
+    const lines = ["**Verified catalogue information**"];
+    const requestedSpecs = [
+      { pattern: /\\bmaterial\\b|\\bsubstrate\\b/i, label: "Material composition" },
+      { pattern: /\\bmoisture\\b|\\bwater resistance\\b|\\bwaterproof\\b|\\bhandling resistance\\b/i, label: "Moisture and handling resistance" },
+      { pattern: /\\battachment method\\b|\\battachment\\b|\\bhardware\\b|\\bapplication method\\b|\\bhow.{0,20}attach/i, label: "Attachment/application method and hardware requirements" },
+      { pattern: /\\bprint(?:ed|ing)?\\b|\\bscann(?:ed|ing|er)?\\b|\\bbarcode\\b|\\bwarehouse equipment\\b/i, label: "Printing and scanning equipment compatibility" },
+      { pattern: /\\breplacement\\b|\\bequivalent\\b|\\binterchangeable\\b|\\bfunctional replacement\\b/i, label: "Confirmed functional equivalence to the discontinued product" },
+    ];
+    const unspecified = requestedSpecs.filter((spec) => spec.pattern.test(customerMessage)).map((spec) => spec.label);
+
+    for (const option of options) {
+      lines.push("", `**${option.product_name} (${option.sku})**`);
+      if (option.description) lines.push(`- Catalogue description: ${option.description}`);
+
+      if (!option.active) {
+        lines.push("- Availability: Discontinued or inactive; unavailable for new orders.");
+        continue;
+      }
+
+      if (option.unit_price !== null && option.unit_price !== undefined && priceTier) {
+        lines.push(`- Tier ${priceTier} unit price: ${Number(option.unit_price).toFixed(2)} per ${option.unit || "unit"}`);
+      }
+      if (option.minimum_order_quantity !== null && option.minimum_order_quantity !== undefined) {
+        lines.push(`- Minimum order quantity: ${option.minimum_order_quantity} ${option.unit || "units"}`);
+      }
+      if (option.recorded_stock_quantity !== null && option.recorded_stock_quantity !== undefined) {
+        lines.push(`- Recorded stock on file: ${option.recorded_stock_quantity} ${option.unit || "units"} (subject to final allocation and verification)`);
+      }
+      if (option.typical_lead_time_days !== null && option.typical_lead_time_days !== undefined) {
+        lines.push(`- Typical lead time: ${option.typical_lead_time_days} days`);
+      }
+      if (unspecified.length) {
+        lines.push(`- Not specified in the catalogue: ${unspecified.join("; ")}.`);
+      }
+    }
+
+    const hasInactive = options.some((option) => !option.active);
+    const hasActive = options.some((option) => option.active);
+    if (hasInactive && hasActive && /\\breplacement\\b|\\bequivalent\\b|\\binterchangeable\\b|\\bfunctional replacement\\b/i.test(customerMessage)) {
+      lines.push("", "The catalogue does not establish the active product as a confirmed functional replacement for the discontinued product.");
+    }
+    return lines.join("\\n");
+  }
+
+  function insertSectionBeforeSignoff(draft: string, section: string) {
+    if (!section) return draft;
+    const signoff = /\\n((?:best regards|kind regards|regards|sincerely|yours sincerely|thank you),?\\s*\\n)/i;
+    const match = signoff.exec(draft);
+    if (!match || match.index === undefined) return `${draft.trim()}\\n\\n${section}`;
+    return `${draft.slice(0, match.index).trimEnd()}\\n\\n${section}\\n\\n${draft.slice(match.index).trimStart()}`;
   }
 
   async function analyzeMessage(message: any) {
@@ -572,7 +627,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       const catalogOptions = analysis.intent === "rfq" && company?.account_status === "active"
         ? findRelevantCatalogOptions(message.body ?? "", products ?? [], company.price_tier)
         : [];
-      const draftReply = await generateCustomerReply({
+      const replyResult = await generateCustomerReply({
         sender: message.from_name || "",
         analysis,
         company,
@@ -581,6 +636,12 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         blockers,
         merchandiseTotal,
       });
+      const verifiedCatalogSection = buildVerifiedCatalogSection(catalogOptions, message.body ?? "", company?.price_tier ?? null);
+      const draftReply = insertSectionBeforeSignoff(replyResult.draft, verifiedCatalogSection);
+      const totalUsage = {
+        prompt_tokens: (usage?.prompt_tokens ?? 0) + (replyResult.usage?.prompt_tokens ?? 0),
+        completion_tokens: (usage?.completion_tokens ?? 0) + (replyResult.usage?.completion_tokens ?? 0),
+      };
       const internalSummary = [
         analysis.summary,
         company ? `Matched account: ${company.name} (${company.id}), Tier ${company.price_tier}, status ${company.account_status}.` : "No customer account match.",
@@ -607,8 +668,8 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         p_message_status: "processed",
         p_output: output,
         p_latency_ms: Date.now() - startedAt,
-        p_prompt_tokens: usage?.prompt_tokens ?? null,
-        p_completion_tokens: usage?.completion_tokens ?? null,
+        p_prompt_tokens: totalUsage.prompt_tokens || null,
+        p_completion_tokens: totalUsage.completion_tokens || null,
         p_audit_action: "inbound_message_analyzed",
         p_audit_payload: { agent_run_id: run.id, approval_id: approvalId, model: MODEL, intent: analysis.intent },
         p_approval: {
@@ -635,7 +696,13 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         approval_id: approvalId,
         agent_run_id: run.id,
         latency_ms: Date.now() - startedAt,
-        usage,
+        usage: {
+          analysis: usage,
+          reply_generation: replyResult.usage,
+          combined_prompt_tokens: totalUsage.prompt_tokens,
+          combined_completion_tokens: totalUsage.completion_tokens,
+          combined_total_tokens: totalUsage.prompt_tokens + totalUsage.completion_tokens,
+        },
       }, null, 2));
     } catch (error) {
       const { error: runFailureError } = await supabase.from("agent_runs").update({
