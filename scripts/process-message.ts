@@ -123,8 +123,8 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         unit: product.unit,
         active: product.active,
         availability_status: product.active ? "active" : "discontinued_or_inactive",
-        unit_price: Number.isFinite(price) ? price : null,
-        minimum_order_quantity: product.moq,
+        unit_price: product.active && Number.isFinite(price) ? price : null,
+        minimum_order_quantity: product.active ? product.moq : null,
         recorded_stock_quantity: product.stock_qty,
         typical_lead_time_days: product.active ? product.lead_time_days : null,
       });
@@ -500,7 +500,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         }
 
         const validQuantity = Number.isInteger(requested.quantity) && requested.quantity > 0;
-        const rawUnitPrice = company
+        const rawUnitPrice = company && product.active
           ? product[`tier_${String(company.price_tier).toLowerCase()}_price`]
           : null;
         const unitPrice = rawUnitPrice === null || rawUnitPrice === undefined ? NaN : Number(rawUnitPrice);
@@ -512,7 +512,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
           blockers.push(`${requested.sku} (${product.name}) is inactive or discontinued and must not be offered for new orders.`);
           subtotalIsReliable = false;
         }
-        if (!Number.isFinite(unitPrice)) {
+        if (!Number.isFinite(unitPrice) && product.active) {
           blockers.push(`No valid Tier ${company?.price_tier ?? "account"} price is recorded for ${requested.sku}; staff pricing verification is required.`);
           subtotalIsReliable = false;
         }
