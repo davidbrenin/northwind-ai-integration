@@ -100,11 +100,65 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
     return { items, unresolvedSkus };
   }
 
+  function findRelevantCatalogOptions(body: string, products: any[], priceTier: string | null) {
+    if (!priceTier) return [];
+    const request = body.toLowerCase();
+    const requestedGroups: { label: string; category: string; limit: number; filter?: (product: any) => boolean }[] = [];
+
+    if (/stretch\\s*(?:wrap|film)|pallet.{0,20}wrap/i.test(request)) {
+      requestedGroups.push({ label: "Stretch wrap and film", category: "Stretch Wrap & Film", limit: 3 });
+    }
+    if (/carton.{0,20}tape|sealing tape|clear tape|packing tape/i.test(request)) {
+      requestedGroups.push({
+        label: "Clear carton sealing tape",
+        category: "Tape & Labels",
+        limit: 3,
+        filter: (product) => /clear.*carton.*tape|carton.*tape.*clear/i.test(product.name),
+      });
+    }
+    if (/protective material|protective packaging|cushion|foam|void fill|edge protect/i.test(request)) {
+      requestedGroups.push({
+        label: "Protective packaging",
+        category: "Protective Packaging",
+        limit: 4,
+        filter: (product) => !/chemical kit/i.test(product.name),
+      });
+    }
+
+    const priceField = `tier_${priceTier.toLowerCase()}_price`;
+    const options: any[] = [];
+    for (const group of requestedGroups) {
+      const matches = products
+        .filter((product) => product.active && product.category === group.category && (!group.filter || group.filter(product)))
+        .sort((a, b) => a.sku.localeCompare(b.sku))
+        .slice(0, group.limit);
+
+      for (const product of matches) {
+        const price = Number(product[priceField]);
+        if (!Number.isFinite(price)) continue;
+        options.push({
+          request_category: group.label,
+          sku: product.sku,
+          product_name: product.name,
+          description: product.description,
+          pack_size: product.description,
+          unit: product.unit,
+          minimum_order_quantity: product.moq,
+          unit_price: price,
+          recorded_stock_quantity: product.stock_qty,
+          typical_lead_time_days: product.lead_time_days,
+        });
+      }
+    }
+    return options;
+  }
+
   async function generateCustomerReply(input: {
     sender: string;
     analysis: Analysis;
     company: any;
     pricedItems: any[];
+    catalogOptions: any[];
     blockers: string[];
     merchandiseTotal: number | null;
   }) {
@@ -121,6 +175,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       customer_questions: input.analysis.asks,
       requested_delivery_date: input.analysis.requested_delivery_date,
       requested_ship_to: input.analysis.requested_ship_to,
+      verified_catalog_options_for_unspecified_products: input.catalogOptions,
       verified_line_items: input.pricedItems.map((item) => ({
         sku: item.sku,
         quantity: item.quantity,
@@ -143,6 +198,9 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       "Write the complete customer reply, not an internal analysis, classification, or summary.",
       "Use only the verified facts in the supplied JSON. Do not invent or infer prices, products, stock, addresses, freight, taxes, carrier availability, delivery dates, appointments, approvals, or commitments.",
       "Answer the customer's questions directly where verified information exists.",
+      "When verified catalogue options are supplied for product categories the customer mentioned without exact SKUs, proactively present the relevant options. For each option, show product name, SKU, pack size, account-tier unit price, minimum order quantity, recorded stock snapshot, and typical lead time when supplied. Group options by category and do not describe them as a final quote or reserved stock.",
+      "For catalogue options, use the supplied pack_size description and unit exactly as given. Do not invent additional sizes, brands, specifications, or pricing ranges. Ask the customer to choose the suitable options and provide quantities.",
+      "If no verified catalogue options are supplied for a requested category, say that staff will need to confirm suitable options rather than inventing them.",
       "For each line item, show SKU, quantity, unit price, and extended line total when supplied. Include the preliminary merchandise subtotal only when supplied.",
       "When stock quantities are supplied, report the recorded stock snapshot accurately and say it is subject to final allocation/verification. Never imply that stock has been reserved.",
       "Explicitly ask the customer for missing information, especially the complete delivery address and receiving requirements when the destination needs confirmation.",
@@ -485,11 +543,15 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       }
 
       const merchandiseTotal = subtotalIsReliable && analysis.items.length ? Math.round(total * 100) / 100 : null;
+      const catalogOptions = analysis.intent === "rfq" && company?.account_status === "active"
+        ? findRelevantCatalogOptions(message.body ?? "", products ?? [], company.price_tier)
+        : [];
       const draftReply = await generateCustomerReply({
         sender: message.from_name || "",
         analysis,
         company,
         pricedItems,
+        catalogOptions,
         blockers,
         merchandiseTotal,
       });
