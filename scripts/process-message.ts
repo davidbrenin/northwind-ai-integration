@@ -300,6 +300,14 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
     return { draft: draft.trim(), usage: payload.usage ?? null };
   }
 
+  function formatQuantityWithUnit(quantity: number | string, unit: string | null | undefined) {
+    const value = Number(quantity);
+    const label = unit || "unit";
+    if (value === 1) return value + " " + label;
+    const plural = /(?:s|x|z|ch|sh)$/i.test(label) ? label + "es" : label + "s";
+    return value + " " + plural;
+  }
+
   function buildVerifiedCatalogSection(
     options: any[],
     customerMessage: string,
@@ -326,12 +334,12 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
 
       if (!option.active) {
         lines.push("- Availability: Discontinued or inactive; unavailable for new orders.");
-        if (lineItem) lines.push("- Requested quantity: " + lineItem.quantity + " " + (option.unit || "units"));
+        if (lineItem) lines.push("- Requested quantity: " + formatQuantityWithUnit(lineItem.quantity, option.unit));
         continue;
       }
 
       if (lineItem) {
-        lines.push("- Requested quantity: " + lineItem.quantity + " " + (option.unit || lineItem.unit || "units"));
+        lines.push("- Requested quantity: " + formatQuantityWithUnit(lineItem.quantity, option.unit || lineItem.unit));
         if (lineItem.unit_price !== null && lineItem.unit_price !== undefined) {
           lines.push("- Tier " + priceTier + " unit price: $" + Number(lineItem.unit_price).toFixed(2) + " per " + (option.unit || "unit"));
         }
@@ -343,10 +351,10 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       }
 
       if (option.minimum_order_quantity !== null && option.minimum_order_quantity !== undefined) {
-        lines.push("- Minimum order quantity: " + option.minimum_order_quantity + " " + (option.unit || "units"));
+        lines.push("- Minimum order quantity: " + formatQuantityWithUnit(option.minimum_order_quantity, option.unit));
       }
       if (option.recorded_stock_quantity !== null && option.recorded_stock_quantity !== undefined) {
-        lines.push("- Recorded stock on file: " + option.recorded_stock_quantity + " " + (option.unit || "units") + " (subject to final allocation and verification)");
+        lines.push("- Recorded stock on file: " + formatQuantityWithUnit(option.recorded_stock_quantity, option.unit) + " (subject to final allocation and verification)");
       }
       if (option.typical_lead_time_days !== null && option.typical_lead_time_days !== undefined) {
         lines.push("- Typical lead time: " + option.typical_lead_time_days + " days");
