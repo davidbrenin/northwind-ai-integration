@@ -347,16 +347,8 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
     return lines.join("\n");
   }
 
-  function insertSectionBeforeSignoff(draft: string, section: string) {
-    if (!section) return draft;
-    const signoff = /\n((?:best regards|kind regards|regards|sincerely|yours sincerely|thank you),?\s*\n)/i;
-    const match = signoff.exec(draft);
-    if (!match || match.index === undefined) return `${draft.trim()}\n\n${section}`;
-    return `${draft.slice(0, match.index).trimEnd()}\n\n${section}\n\n${draft.slice(match.index).trimStart()}`;
-  }
-
   function buildCatalogOptionReply(sender: string, options: any[], customerMessage: string, priceTier: string | null) {
-    const safeName = (sender || "Customer").replace(/[\\r\\n]+/g, " ").trim();
+    const safeName = (sender || "Customer").replace(/[\r\n]+/g, " ").trim();
     const catalogueSection = buildVerifiedCatalogSection(options, customerMessage, priceTier);
     return [
       `Dear ${safeName},`,
@@ -371,7 +363,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       "",
       "Best regards,",
       "Northwind Supply Co. Operations",
-    ].join("\\n");
+    ].join("\n");
   }
 
   async function analyzeMessage(message: any) {
