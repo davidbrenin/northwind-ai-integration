@@ -429,21 +429,19 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
 
       if (analysis.intent === "spam") {
         const output = { message_id: messageId, analysis, disposition: "ignored_spam" };
-        await supabase.from("agent_runs").update({
-          output,
-          status: "ok",
-          latency_ms: Date.now() - startedAt,
-          prompt_tokens: usage?.prompt_tokens ?? null,
-          completion_tokens: usage?.completion_tokens ?? null,
-        }).eq("id", run.id);
-        await supabase.from("inbound_messages").update({ status: "ignored" }).eq("id", messageId);
-        await supabase.from("audit_log").insert({
-          actor: "ai_system",
-          action: "message_classified_as_spam",
-          entity_type: "inbound_message",
-          entity_id: messageId,
-          payload: { agent_run_id: run.id, model: MODEL, injection_attempt: analysis.injection_attempt },
+        const { error: finalizeError } = await supabase.rpc("finalize_ai_message_processing", {
+          p_run_id: run.id,
+          p_message_id: messageId,
+          p_message_status: "ignored",
+          p_output: output,
+          p_latency_ms: Date.now() - startedAt,
+          p_prompt_tokens: usage?.prompt_tokens ?? null,
+          p_completion_tokens: usage?.completion_tokens ?? null,
+          p_audit_action: "message_classified_as_spam",
+          p_audit_payload: { agent_run_id: run.id, model: MODEL, injection_attempt: analysis.injection_attempt },
+          p_approval: null,
         });
+        if (finalizeError) throw finalizeError;
         console.log(JSON.stringify({ message_id: messageId, intent: analysis.intent, disposition: "ignored_spam", agent_run_id: run.id }, null, 2));
         return;
       }
@@ -478,40 +476,27 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         approval_id: approvalId,
       };
 
-      const { error: approvalError } = await supabase.from("approvals").insert({
-        id: approvalId,
-        message_id: messageId,
-        status: "pending",
-        draft_reply: draftReply,
-        internal_summary: internalSummary,
-        proposed_items: pricedItems,
-        total_amount: merchandiseTotal,
+      const { error: finalizeError } = await supabase.rpc("finalize_ai_message_processing", {
+        p_run_id: run.id,
+        p_message_id: messageId,
+        p_message_status: "processed",
+        p_output: output,
+        p_latency_ms: Date.now() - startedAt,
+        p_prompt_tokens: usage?.prompt_tokens ?? null,
+        p_completion_tokens: usage?.completion_tokens ?? null,
+        p_audit_action: "inbound_message_analyzed",
+        p_audit_payload: { agent_run_id: run.id, approval_id: approvalId, model: MODEL, intent: analysis.intent },
+        p_approval: {
+          id: approvalId,
+          message_id: messageId,
+          status: "pending",
+          draft_reply: draftReply,
+          internal_summary: internalSummary,
+          proposed_items: pricedItems,
+          total_amount: merchandiseTotal,
+        },
       });
-      if (approvalError) throw approvalError;
-
-      const { error: messageUpdateError } = await supabase
-        .from("inbound_messages")
-        .update({ status: "processed" })
-        .eq("id", messageId);
-      if (messageUpdateError) throw messageUpdateError;
-
-      const { error: runUpdateError } = await supabase.from("agent_runs").update({
-        output,
-        status: "ok",
-        latency_ms: Date.now() - startedAt,
-        prompt_tokens: usage?.prompt_tokens ?? null,
-        completion_tokens: usage?.completion_tokens ?? null,
-      }).eq("id", run.id);
-      if (runUpdateError) throw runUpdateError;
-
-      const { error: auditError } = await supabase.from("audit_log").insert({
-        actor: "ai_system",
-        action: "inbound_message_analyzed",
-        entity_type: "inbound_message",
-        entity_id: messageId,
-        payload: { agent_run_id: run.id, approval_id: approvalId, model: MODEL, intent: analysis.intent },
-      });
-      if (auditError) throw auditError;
+      if (finalizeError) throw finalizeError;
 
       console.log(JSON.stringify({
         message_id: messageId,
@@ -528,11 +513,14 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         usage,
       }, null, 2));
     } catch (error) {
-      await supabase.from("agent_runs").update({
+      const { error: runFailureError } = await supabase.from("agent_runs").update({
         status: "error",
         error: error instanceof Error ? error.message.slice(0, 1500) : "Unknown processing error",
         latency_ms: Date.now() - startedAt,
-      }).eq("id", run.id);
+      }).eq("id", run.id).eq("status", "running");
+      if (runFailureError) {
+        console.error("Additionally failed to mark agent run as errored:", runFailureError.message);
+      }
       throw error;
     }
   }
