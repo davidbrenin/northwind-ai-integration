@@ -104,6 +104,32 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
     if (!priceTier) return [];
     const request = body.toLowerCase();
     const requestedGroups: { label: string; category: string; limit: number; filter?: (product: any) => boolean }[] = [];
+    const priceField = `tier_${priceTier.toLowerCase()}_price`;
+    const options: any[] = [];
+    const includedSkus = new Set<string>();
+
+    // Exact SKU references take priority and are checked across active and inactive catalogue records.
+    const requestedSkus = [...new Set([...body.matchAll(/\\bSKU-[A-Z0-9-]+\\b/gi)].map((match) => match[0].toUpperCase()))];
+    for (const sku of requestedSkus) {
+      const product = products.find((item) => item.sku === sku);
+      if (!product) continue;
+      const price = Number(product[priceField]);
+      options.push({
+        request_category: product.category,
+        sku: product.sku,
+        product_name: product.name,
+        description: product.description,
+        pack_size: product.description,
+        unit: product.unit,
+        active: product.active,
+        availability_status: product.active ? "active" : "discontinued_or_inactive",
+        unit_price: Number.isFinite(price) ? price : null,
+        minimum_order_quantity: product.moq,
+        recorded_stock_quantity: product.stock_qty,
+        typical_lead_time_days: product.active ? product.lead_time_days : null,
+      });
+      includedSkus.add(sku);
+    }
 
     if (/stretch\\s*(?:wrap|film)|pallet.{0,20}wrap/i.test(request)) {
       const requestsMachineFilm = /machine|automated|automatic pallet wrap/i.test(request);
@@ -133,11 +159,9 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       });
     }
 
-    const priceField = `tier_${priceTier.toLowerCase()}_price`;
-    const options: any[] = [];
     for (const group of requestedGroups) {
       const matches = products
-        .filter((product) => product.active && product.category === group.category && (!group.filter || group.filter(product)))
+        .filter((product) => product.active && !includedSkus.has(product.sku) && product.category === group.category && (!group.filter || group.filter(product)))
         .sort((a, b) => a.sku.localeCompare(b.sku))
         .slice(0, group.limit);
 
@@ -147,6 +171,8 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         options.push({
           request_category: group.label,
           sku: product.sku,
+          active: true,
+          availability_status: "active",
           product_name: product.name,
           description: product.description,
           pack_size: product.description,
@@ -206,9 +232,10 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       "Write the complete customer reply, not an internal analysis, classification, or summary.",
       "Use only the verified facts in the supplied JSON. Do not invent or infer prices, products, stock, addresses, freight, taxes, carrier availability, delivery dates, appointments, approvals, or commitments.",
       "Answer the customer's questions directly where verified information exists.",
-      "When verified catalogue options are supplied for product categories the customer mentioned without exact SKUs, proactively present the relevant options. For each option, show product name, SKU, pack size, account-tier unit price, minimum order quantity, recorded stock snapshot, and typical lead time when supplied. Group options by category and do not describe them as a final quote or reserved stock.",
+      "Exact SKU matches are authoritative catalogue lookups and must be addressed even when the product is inactive. For active exact-SKU matches, answer with the supplied account-tier price, MOQ, recorded stock, and lead time. For inactive or discontinued products, clearly state that the product is unavailable for new orders; do not present its stored price, MOQ, stock, or lead-time fields as an available offer or promise. If an inactive product has a supplied description identifying it as discontinued, use that fact.", 
+      "When verified catalogue options are supplied for product categories the customer mentioned without exact SKUs, proactively present the relevant active options. For each option, show product name, SKU, pack size, account-tier unit price, minimum order quantity, recorded stock snapshot, and typical lead time when supplied. Group options by category and do not describe them as a final quote or reserved stock.",
       "For catalogue options, use the supplied pack_size description and unit exactly as given. Do not invent additional sizes, brands, specifications, or pricing ranges. Ask the customer to choose the suitable options and provide quantities.",
-      "If no verified catalogue options are supplied for a requested category, say that staff will need to confirm suitable options rather than inventing them.",
+      "If no verified catalogue options are supplied for a requested category, say that staff will need to confirm suitable options rather than inventing them. Do not claim that catalogue pricing or stock is missing when an exact SKU record is supplied.",
       "For each line item, show SKU, quantity, unit price, and extended line total when supplied. Include the preliminary merchandise subtotal only when supplied.",
       "When stock quantities are supplied, label them as 'recorded stock on file' and say they are subject to final allocation and verification. Do not call stock current as of today, live, or real-time unless an explicit stock timestamp is supplied. Never imply that stock has been reserved.",
       "Explicitly ask the customer for missing information, especially the complete delivery address and receiving requirements when the destination needs confirmation.",
@@ -400,8 +427,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
     const [{ data: products, error: productsError }, { data: policies, error: policiesError }] = await Promise.all([
       supabase
         .from("products")
-        .select("sku,name,category,description,unit,moq,tier_a_price,tier_b_price,tier_c_price,cost,stock_qty,lead_time_days,hazmat,active")
-        .eq("active", true),
+        .select("sku,name,category,description,unit,moq,tier_a_price,tier_b_price,tier_c_price,cost,stock_qty,lead_time_days,hazmat,active"),
       supabase.from("policy_documents").select("id,title,category,content,last_updated"),
     ]);
     if (productsError) throw productsError;
@@ -482,6 +508,10 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         const stockSufficient = validQuantity && requested.quantity <= product.stock_qty;
         const lineTotal = validQuantity && Number.isFinite(unitPrice) ? Math.round(requested.quantity * unitPrice * 100) / 100 : null;
 
+        if (!product.active) {
+          blockers.push(`${requested.sku} (${product.name}) is inactive or discontinued and must not be offered for new orders.`);
+          subtotalIsReliable = false;
+        }
         if (!Number.isFinite(unitPrice)) {
           blockers.push(`No valid Tier ${company?.price_tier ?? "account"} price is recorded for ${requested.sku}; staff pricing verification is required.`);
           subtotalIsReliable = false;
@@ -513,6 +543,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
           stock_sufficient: stockSufficient,
           hazmat: product.hazmat,
           note: [
+            !product.active ? "Product is inactive or discontinued; unavailable for new orders." : null,
             !moqMet ? `Below MOQ (${product.moq}); customer confirmation required for a revised quantity.` : null,
             !stockSufficient ? `Recorded stock is ${product.stock_qty}; allocation not confirmed.` : null,
             product.hazmat ? "Hazmat review required; no shipping method is confirmed." : null,
