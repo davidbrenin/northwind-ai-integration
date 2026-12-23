@@ -150,6 +150,18 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         filter: (product) => /clear.*carton.*tape|carton.*tape.*clear/i.test(product.name),
       });
     }
+
+    if (/pallet.{0,30}(?:identification|\bid\b|tag|label)|(?:identification|\bid\b|tag|label).{0,30}pallet|warehouse.{0,20}(?:pallet|identification)/i.test(request)) {
+      requestedGroups.push({
+        label: "Pallet identification labels",
+        category: "Tape & Labels",
+        limit: 3,
+        filter: (product) =>
+          /pallet.{0,30}(?:identification|\bid\b|label)|(?:identification|\bid\b|label).{0,30}pallet/i.test(
+            `${product.name} ${product.description}`
+          ),
+      });
+    }
     if (/protective material|protective packaging|cushion|foam|void fill|edge protect/i.test(request)) {
       requestedGroups.push({
         label: "Protective packaging",
