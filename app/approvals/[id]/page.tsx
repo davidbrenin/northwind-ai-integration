@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { getStaffContext } from "@/lib/supabase/staff";
 import { ReviewForm } from "@/app/approvals/[id]/review-form";
 
 export const instant = false;
 function money(value: number | string | null) { if (value === null) return "—"; return new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:2}).format(Number(value)); }
 export default async function ApprovalDetailPage({ params, searchParams }: { params: Promise<{id:string}>; searchParams: Promise<{error?:string;success?:string}> }) {
+  await connection();
   const {id}=await params; const query=await searchParams; const {supabase,staff}=await getStaffContext();
   const {data:approval}=await supabase.from("approvals").select("*").eq("id",id).maybeSingle(); if(!approval) notFound();
   const {data:message}=await supabase.from("inbound_messages").select("id,from_name,from_email,subject,body,received_at").eq("id",approval.message_id).maybeSingle();
