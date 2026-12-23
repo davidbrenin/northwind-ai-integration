@@ -90,7 +90,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         before.match(/(\d+)\s*(?:cases?|rolls?|units?|pieces?|pcs?|boxes?|packs?|pallets?|bottles?|sets?)\s*$/i);
       const afterQuantity =
         after.match(/^\s*(?:x|×)\s*(\d+)\b/i) ??
-        after.match(/^\s*(?:[:=–-]\s*)?(?:(?:qty|quantity)\s*(?:of|:|=)?\s*)?(\d+)\s*(?:cases?|rolls?|units?|pieces?|pcs?|boxes?|packs?|pallets?|bottles?|sets?)\b/i);
+        after.match(/^\s*(?:[,;]\s*)?(?:[:=–-]\s*)?(?:(?:qty|quantity)\s*(?:of|:|=)?\s*)?(\d+)\s*(?:cases?|rolls?|units?|pieces?|pcs?|boxes?|packs?|pallets?|bottles?|sets?)\b/i);
       const quantityText = beforeQuantity?.[1] ?? afterQuantity?.[1];
       const quantity = quantityText ? Number(quantityText) : NaN;
       if (Number.isSafeInteger(quantity) && quantity > 0) {
