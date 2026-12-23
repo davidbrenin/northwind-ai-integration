@@ -392,7 +392,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
     const [{ data: products, error: productsError }, { data: policies, error: policiesError }] = await Promise.all([
       supabase
         .from("products")
-        .select("sku,name,description,unit,moq,tier_a_price,tier_b_price,tier_c_price,cost,stock_qty,lead_time_days,hazmat,active")
+        .select("sku,name,category,description,unit,moq,tier_a_price,tier_b_price,tier_c_price,cost,stock_qty,lead_time_days,hazmat,active")
         .eq("active", true),
       supabase.from("policy_documents").select("id,title,category,content,last_updated"),
     ]);
