@@ -105,7 +105,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
     const request = body.toLowerCase();
     const requestedGroups: { label: string; category: string; limit: number; filter?: (product: any) => boolean }[] = [];
 
-    if (/stretch\\s*(?:wrap|film)|pallet.{0,20}wrap/i.test(request)) {
+    if (/stretch\s*(?:wrap|film)|pallet.{0,20}wrap/i.test(request)) {
       requestedGroups.push({ label: "Stretch wrap and film", category: "Stretch Wrap & Film", limit: 3 });
     }
     if (/carton.{0,20}tape|sealing tape|clear tape|packing tape/i.test(request)) {
