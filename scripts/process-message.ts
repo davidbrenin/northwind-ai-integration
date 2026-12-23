@@ -347,7 +347,13 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         if (lineItem.unit_price !== null && lineItem.unit_price !== undefined) {
           lines.push("- Tier " + priceTier + " unit price: $" + Number(lineItem.unit_price).toFixed(2) + " per " + (option.unit || "unit"));
         }
-        if (lineItem.line_total !== null && lineItem.line_total !== undefined) {
+        if (lineItem.moq_met === false) {
+          lines.push("- MOQ issue: The requested quantity is below the minimum order quantity of " + formatQuantityWithUnit(lineItem.moq, option.unit) + ". Please confirm a revised quantity before a quotation can proceed.");
+        }
+        if (lineItem.stock_sufficient === false) {
+          lines.push("- Stock issue: The requested quantity exceeds recorded stock of " + formatQuantityWithUnit(lineItem.stock_qty, option.unit) + ". Operations must verify availability or discuss a possible partial quantity; the requested quantity is not confirmed.");
+        }
+        if (lineItem.line_total !== null && lineItem.line_total !== undefined && lineItem.moq_met !== false && lineItem.stock_sufficient !== false) {
           lines.push("- Extended line total: $" + Number(lineItem.line_total).toFixed(2));
         }
       } else if (option.unit_price !== null && option.unit_price !== undefined && priceTier) {
@@ -368,8 +374,11 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       }
     }
 
-    if (merchandiseTotal !== null) {
+    const hasCommercialConstraint = pricedItems.some((item) => item.moq_met === false || item.stock_sufficient === false);
+    if (merchandiseTotal !== null && !hasCommercialConstraint) {
       lines.push("", "Preliminary merchandise subtotal: $" + Number(merchandiseTotal).toFixed(2));
+    } else if (hasCommercialConstraint) {
+      lines.push("", "A preliminary merchandise subtotal is not provided because one or more requested quantities require MOQ or stock resolution first.");
     }
 
     const hasInactive = options.some((option) => !option.active);
