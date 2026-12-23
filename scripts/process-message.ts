@@ -378,9 +378,10 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
   ) {
     const safeName = (sender || "Customer").replace(/[\r\n]+/g, " ").trim();
     const catalogueSection = buildVerifiedCatalogSection(options, customerMessage, priceTier, pricedItems, merchandiseTotal);
-    const quantityRequest = pricedItems.length
-      ? "Please confirm your complete shipping address (including any suite or dock details), and any receiving requirements or carrier preferences."
-      : "Please confirm the quantity of the active product you would like quoted, your complete shipping address (including any suite or dock details), and any receiving requirements or carrier preferences.";
+    const hasUnpricedActiveOption = options.some((option) => option.active && !pricedItems.some((item) => item.sku === option.sku));
+    const quantityRequest = hasUnpricedActiveOption
+      ? "Please confirm the quantity of the active product you would like quoted, your complete shipping address (including any suite or dock details), and any receiving requirements or carrier preferences."
+      : "Please confirm your complete shipping address (including any suite or dock details), and any receiving requirements or carrier preferences.";
 
     return [
       "Dear " + safeName + ",",
