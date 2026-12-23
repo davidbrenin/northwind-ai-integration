@@ -105,8 +105,16 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
     const request = body.toLowerCase();
     const requestedGroups: { label: string; category: string; limit: number; filter?: (product: any) => boolean }[] = [];
 
-    if (/stretch\s*(?:wrap|film)|pallet.{0,20}wrap/i.test(request)) {
-      requestedGroups.push({ label: "Stretch wrap and film", category: "Stretch Wrap & Film", limit: 3 });
+    if (/stretch\\s*(?:wrap|film)|pallet.{0,20}wrap/i.test(request)) {
+      const requestsMachineFilm = /machine|automated|automatic pallet wrap/i.test(request);
+      requestedGroups.push({
+        label: "Stretch wrap and film",
+        category: "Stretch Wrap & Film",
+        limit: 3,
+        filter: (product) => requestsMachineFilm
+          ? /machine/i.test(product.name)
+          : /hand|pre-stretched/i.test(product.name),
+      });
     }
     if (/carton.{0,20}tape|sealing tape|clear tape|packing tape/i.test(request)) {
       requestedGroups.push({
@@ -202,7 +210,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       "For catalogue options, use the supplied pack_size description and unit exactly as given. Do not invent additional sizes, brands, specifications, or pricing ranges. Ask the customer to choose the suitable options and provide quantities.",
       "If no verified catalogue options are supplied for a requested category, say that staff will need to confirm suitable options rather than inventing them.",
       "For each line item, show SKU, quantity, unit price, and extended line total when supplied. Include the preliminary merchandise subtotal only when supplied.",
-      "When stock quantities are supplied, report the recorded stock snapshot accurately and say it is subject to final allocation/verification. Never imply that stock has been reserved.",
+      "When stock quantities are supplied, label them as 'recorded stock on file' and say they are subject to final allocation and verification. Do not call stock current as of today, live, or real-time unless an explicit stock timestamp is supplied. Never imply that stock has been reserved.",
       "Explicitly ask the customer for missing information, especially the complete delivery address and receiving requirements when the destination needs confirmation.",
       "If freight, carrier availability, or an LTL appointment is unresolved, say that operations must confirm it. Do not fabricate an estimate or imply it has already been checked.",
       "Do not promise the requested delivery date. State that it remains subject to stock allocation and carrier availability when relevant.",
