@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { getStaffContext } from "@/lib/supabase/staff";
 import { signOut } from "@/app/logout/actions";
 import { WorkspaceNav } from "@/components/workspace-nav";
@@ -46,6 +47,7 @@ function DataError({ title, message }: { title: string; message: string }) {
 }
 
 export default async function Home() {
+  await connection();
   const { supabase, staff } = await getStaffContext();
 
   const [messagesResult, approvalsResult, ordersResult, productsResult, companiesResult, messageCountResult, pendingCountResult, orderCountResult, companyCountResult] = await Promise.all([
