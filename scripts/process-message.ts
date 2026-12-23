@@ -323,7 +323,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       }
 
       if (option.unit_price !== null && option.unit_price !== undefined && priceTier) {
-        lines.push(`- Tier ${priceTier} unit price: ${Number(option.unit_price).toFixed(2)} per ${option.unit || "unit"}`);
+        lines.push(`- Tier ${priceTier} unit price: $${Number(option.unit_price).toFixed(2)} per ${option.unit || "unit"}`);
       }
       if (option.minimum_order_quantity !== null && option.minimum_order_quantity !== undefined) {
         lines.push(`- Minimum order quantity: ${option.minimum_order_quantity} ${option.unit || "units"}`);
@@ -349,7 +349,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
 
   function insertSectionBeforeSignoff(draft: string, section: string) {
     if (!section) return draft;
-    const signoff = /\n((?:best regards|kind regards|regards|sincerely|yours sincerely|thank you),?\\s*\n)/i;
+    const signoff = /\n((?:best regards|kind regards|regards|sincerely|yours sincerely|thank you),?\s*\n)/i;
     const match = signoff.exec(draft);
     if (!match || match.index === undefined) return `${draft.trim()}\n\n${section}`;
     return `${draft.slice(0, match.index).trimEnd()}\n\n${section}\n\n${draft.slice(match.index).trimStart()}`;
