@@ -300,7 +300,13 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
     return { draft: draft.trim(), usage: payload.usage ?? null };
   }
 
-  function buildVerifiedCatalogSection(options: any[], customerMessage: string, priceTier: string | null) {
+  function buildVerifiedCatalogSection(
+    options: any[],
+    customerMessage: string,
+    priceTier: string | null,
+    pricedItems: any[],
+    merchandiseTotal: number | null
+  ) {
     if (!options.length) return "";
 
     const lines = ["**Verified catalogue information**"];
@@ -314,29 +320,44 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
     const unspecified = requestedSpecs.filter((spec) => spec.pattern.test(customerMessage)).map((spec) => spec.label);
 
     for (const option of options) {
-      lines.push("", `**${option.product_name} (${option.sku})**`);
-      if (option.description) lines.push(`- Catalogue description: ${option.description}`);
+      lines.push("", "**" + option.product_name + " (" + option.sku + ")**");
+      if (option.description) lines.push("- Catalogue description: " + option.description);
+      const lineItem = pricedItems.find((item) => item.sku === option.sku);
 
       if (!option.active) {
         lines.push("- Availability: Discontinued or inactive; unavailable for new orders.");
+        if (lineItem) lines.push("- Requested quantity: " + lineItem.quantity + " " + (option.unit || "units"));
         continue;
       }
 
-      if (option.unit_price !== null && option.unit_price !== undefined && priceTier) {
-        lines.push(`- Tier ${priceTier} unit price: $${Number(option.unit_price).toFixed(2)} per ${option.unit || "unit"}`);
+      if (lineItem) {
+        lines.push("- Requested quantity: " + lineItem.quantity + " " + (option.unit || lineItem.unit || "units"));
+        if (lineItem.unit_price !== null && lineItem.unit_price !== undefined) {
+          lines.push("- Tier " + priceTier + " unit price: $" + Number(lineItem.unit_price).toFixed(2) + " per " + (option.unit || "unit"));
+        }
+        if (lineItem.line_total !== null && lineItem.line_total !== undefined) {
+          lines.push("- Extended line total: $" + Number(lineItem.line_total).toFixed(2));
+        }
+      } else if (option.unit_price !== null && option.unit_price !== undefined && priceTier) {
+        lines.push("- Tier " + priceTier + " unit price: $" + Number(option.unit_price).toFixed(2) + " per " + (option.unit || "unit"));
       }
+
       if (option.minimum_order_quantity !== null && option.minimum_order_quantity !== undefined) {
-        lines.push(`- Minimum order quantity: ${option.minimum_order_quantity} ${option.unit || "units"}`);
+        lines.push("- Minimum order quantity: " + option.minimum_order_quantity + " " + (option.unit || "units"));
       }
       if (option.recorded_stock_quantity !== null && option.recorded_stock_quantity !== undefined) {
-        lines.push(`- Recorded stock on file: ${option.recorded_stock_quantity} ${option.unit || "units"} (subject to final allocation and verification)`);
+        lines.push("- Recorded stock on file: " + option.recorded_stock_quantity + " " + (option.unit || "units") + " (subject to final allocation and verification)");
       }
       if (option.typical_lead_time_days !== null && option.typical_lead_time_days !== undefined) {
-        lines.push(`- Typical lead time: ${option.typical_lead_time_days} days`);
+        lines.push("- Typical lead time: " + option.typical_lead_time_days + " days");
       }
       if (unspecified.length) {
-        lines.push(`- Not specified in the catalogue: ${unspecified.join("; ")}.`);
+        lines.push("- Not specified in the catalogue: " + unspecified.join("; ") + ".");
       }
+    }
+
+    if (merchandiseTotal !== null) {
+      lines.push("", "Preliminary merchandise subtotal: $" + Number(merchandiseTotal).toFixed(2));
     }
 
     const hasInactive = options.some((option) => !option.active);
@@ -347,19 +368,30 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
     return lines.join("\n");
   }
 
-  function buildCatalogOptionReply(sender: string, options: any[], customerMessage: string, priceTier: string | null) {
+  function buildCatalogOptionReply(
+    sender: string,
+    options: any[],
+    customerMessage: string,
+    priceTier: string | null,
+    pricedItems: any[],
+    merchandiseTotal: number | null
+  ) {
     const safeName = (sender || "Customer").replace(/[\r\n]+/g, " ").trim();
-    const catalogueSection = buildVerifiedCatalogSection(options, customerMessage, priceTier);
+    const catalogueSection = buildVerifiedCatalogSection(options, customerMessage, priceTier, pricedItems, merchandiseTotal);
+    const quantityRequest = pricedItems.length
+      ? "Please confirm your complete shipping address (including any suite or dock details), and any receiving requirements or carrier preferences."
+      : "Please confirm the quantity of the active product you would like quoted, your complete shipping address (including any suite or dock details), and any receiving requirements or carrier preferences.";
+
     return [
-      `Dear ${safeName},`,
+      "Dear " + safeName + ",",
       "",
       "Thank you for your enquiry. The verified catalogue information currently available is provided below.",
       "",
       catalogueSection,
       "",
-      "The catalogue does not record all of the technical specifications requested. We cannot confirm those details or the suitability of the active product as a replacement from the information currently available.",
+      "Any technical specifications not listed above will need to be verified before we can confirm suitability.",
       "",
-      "Please confirm the quantity of the active product you would like quoted, your complete shipping address (including any suite or dock details), and any receiving requirements or carrier preferences.",
+      quantityRequest,
       "",
       "Best regards,",
       "Northwind Supply Co. Operations",
@@ -642,7 +674,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       let replyUsage: any = null;
       if (catalogOptions.length) {
         // Product facts and technical unknowns are composed from catalogue data, not generated by the model.
-        draftReply = buildCatalogOptionReply(message.from_name || "", catalogOptions, message.body ?? "", company?.price_tier ?? null);
+        draftReply = buildCatalogOptionReply(message.from_name || "", catalogOptions, message.body ?? "", company?.price_tier ?? null, pricedItems, merchandiseTotal);
       } else {
         const replyResult = await generateCustomerReply({
           sender: message.from_name || "",
