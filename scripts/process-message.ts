@@ -305,11 +305,11 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
 
     const lines = ["**Verified catalogue information**"];
     const requestedSpecs = [
-      { pattern: /\\bmaterial\\b|\\bsubstrate\\b/i, label: "Material composition" },
-      { pattern: /\\bmoisture\\b|\\bwater resistance\\b|\\bwaterproof\\b|\\bhandling resistance\\b/i, label: "Moisture and handling resistance" },
-      { pattern: /\\battachment method\\b|\\battachment\\b|\\bhardware\\b|\\bapplication method\\b|\\bhow.{0,20}attach/i, label: "Attachment/application method and hardware requirements" },
-      { pattern: /\\bprint(?:ed|ing)?\\b|\\bscann(?:ed|ing|er)?\\b|\\bbarcode\\b|\\bwarehouse equipment\\b/i, label: "Printing and scanning equipment compatibility" },
-      { pattern: /\\breplacement\\b|\\bequivalent\\b|\\binterchangeable\\b|\\bfunctional replacement\\b/i, label: "Confirmed functional equivalence to the discontinued product" },
+      { pattern: /\bmaterial\b|\bsubstrate\b/i, label: "Material composition" },
+      { pattern: /\bmoisture\b|\bwater resistance\b|\bwaterproof\b|\bhandling resistance\b/i, label: "Moisture and handling resistance" },
+      { pattern: /\battachment method\b|\battachment\b|\bhardware\b|\bapplication method\b|\bhow.{0,20}attach/i, label: "Attachment/application method and hardware requirements" },
+      { pattern: /\bprint(?:ed|ing)?\b|\bscann(?:ed|ing|er)?\b|\bbarcode\b|\bwarehouse equipment\b/i, label: "Printing and scanning equipment compatibility" },
+      { pattern: /\breplacement\b|\bequivalent\b|\binterchangeable\b|\bfunctional replacement\b/i, label: "Confirmed functional equivalence to the discontinued product" },
     ];
     const unspecified = requestedSpecs.filter((spec) => spec.pattern.test(customerMessage)).map((spec) => spec.label);
 
@@ -341,18 +341,18 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
 
     const hasInactive = options.some((option) => !option.active);
     const hasActive = options.some((option) => option.active);
-    if (hasInactive && hasActive && /\\breplacement\\b|\\bequivalent\\b|\\binterchangeable\\b|\\bfunctional replacement\\b/i.test(customerMessage)) {
+    if (hasInactive && hasActive && /\breplacement\b|\bequivalent\b|\binterchangeable\b|\bfunctional replacement\b/i.test(customerMessage)) {
       lines.push("", "The catalogue does not establish the active product as a confirmed functional replacement for the discontinued product.");
     }
-    return lines.join("\\n");
+    return lines.join("\n");
   }
 
   function insertSectionBeforeSignoff(draft: string, section: string) {
     if (!section) return draft;
-    const signoff = /\\n((?:best regards|kind regards|regards|sincerely|yours sincerely|thank you),?\\s*\\n)/i;
+    const signoff = /\n((?:best regards|kind regards|regards|sincerely|yours sincerely|thank you),?\\s*\n)/i;
     const match = signoff.exec(draft);
-    if (!match || match.index === undefined) return `${draft.trim()}\\n\\n${section}`;
-    return `${draft.slice(0, match.index).trimEnd()}\\n\\n${section}\\n\\n${draft.slice(match.index).trimStart()}`;
+    if (!match || match.index === undefined) return `${draft.trim()}\n\n${section}`;
+    return `${draft.slice(0, match.index).trimEnd()}\n\n${section}\n\n${draft.slice(match.index).trimStart()}`;
   }
 
   async function analyzeMessage(message: any) {
