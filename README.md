@@ -25,7 +25,7 @@ Keep `SUPABASE_SERVICE_ROLE_KEY` and `GROQ_API_KEY` server-side only. Never pref
 
 The dashboard uses cookie-backed staff sessions and the publishable/anon key. The auth callback uses the service-role key only on the server to link a verified Supabase Auth email to an existing `staff_users` record with the same email. The AI processor and Gmail delivery helper also use server-side credentials. The service role bypasses RLS and must never be exposed to browser code or untrusted callers. The SQL migration removes anonymous read access to inbound messages and approvals.
 
-The Gmail OAuth refresh token must have the Gmail API `gmail.send` scope. Keep every Gmail OAuth value server-side; never add a `NEXT_PUBLIC_` prefix. Use a sender address authorized by the connected Gmail account.
+The Gmail OAuth refresh token must have the Gmail API `gmail.send` and `gmail.readonly` scopes. Keep every Gmail OAuth value server-side; never add a `NEXT_PUBLIC_` prefix. Use a sender address authorized by the connected Gmail account.
 
 ## Seed data
 
@@ -57,7 +57,19 @@ After the transaction commits, the server sends the queued reply through Gmail. 
 
 Spam is marked ignored. Messages already processed or already associated with an approval are rejected to prevent duplicate processing. Freight charges, carrier acceptance, warehouse allocation, and delivery commitments remain unverified and require staff review.
 
-Message analysis remains a local CLI workflow, not a production-ready ingestion endpoint. Before automating inbox intake or deploying processing, implement a protected job runner, request throttling, and operational monitoring.
+### Local Gmail inbox intake
+
+Run the inbox worker in a separate terminal while the dashboard is in use:
+
+```powershell
+npm run gmail:watch
+```
+
+The worker checks Gmail every 60 seconds by default, imports messages matching `GMAIL_INBOX_QUERY`, and runs the existing AI workflow on new or unprocessed messages. It uses a stable ID derived from the Gmail message ID, so polling does not create duplicate inbound rows or approvals. Use `npm run gmail:watch -- --once` for a single check. Change `GMAIL_POLL_INTERVAL_SECONDS` or `GMAIL_INBOX_QUERY` in `.env.local` to adjust polling.
+
+If the refresh token was previously authorized only for sending, Google will reject inbox reads. Reconnect the OAuth client and issue a refresh token with both Gmail `gmail.readonly` and `gmail.send` scopes. The worker does not mark messages read or delete them. It only creates pending proposals; staff approval is still required before sending a reply or creating an RFQ order.
+
+The worker is a local process and stops when its terminal or computer stops. Before deployment, move it to a protected, supervised job runner, add request throttling and operational monitoring, and configure production OAuth redirect URLs and secrets.
 
 ## Business-system design principles
 

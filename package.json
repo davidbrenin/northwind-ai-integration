@@ -9,7 +9,8 @@
     "lint": "eslint",
     "validate:seed": "tsx scripts/validate-seed.ts",
     "seed": "tsx scripts/seed.ts",
-    "ai:process": "tsx scripts/process-message.ts"
+    "ai:process": "tsx scripts/process-message.ts",
+    "gmail:watch": "tsx scripts/watch-gmail-inbox.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.121.0",
