@@ -65,7 +65,7 @@ Run the inbox worker in a separate terminal while the dashboard is in use:
 npm run gmail:watch
 ```
 
-The worker checks Gmail every 60 seconds by default, imports messages matching `GMAIL_INBOX_QUERY`, and runs the existing AI workflow on new or unprocessed messages. It uses a stable ID derived from the Gmail message ID, so polling does not create duplicate inbound rows or approvals. Use `npm run gmail:watch -- --once` for a single check. Change `GMAIL_POLL_INTERVAL_SECONDS` or `GMAIL_INBOX_QUERY` in `.env.local` to adjust polling.
+The worker checks Gmail every 60 seconds by default, imports messages matching `GMAIL_INBOX_QUERY`, and runs the existing AI workflow on new or unprocessed messages. By default it only checks messages with the Gmail label `Northwind-AI-Intake`; create that label and apply it only to messages you want the AI to process. The dashboard shows the original workspace history by default; use **Show Gmail intake** to view imported messages and their pending proposals. It uses a stable ID derived from the Gmail message ID, so polling does not create duplicate inbound rows or approvals. Use `npm run gmail:watch -- --once` for a single check. Change `GMAIL_POLL_INTERVAL_SECONDS` or `GMAIL_INBOX_QUERY` in `.env.local` to adjust polling.
 
 If the refresh token was previously authorized only for sending, Google will reject inbox reads. Reconnect the OAuth client and issue a refresh token with both Gmail `gmail.readonly` and `gmail.send` scopes. The worker does not mark messages read or delete them. It only creates pending proposals; staff approval is still required before sending a reply or creating an RFQ order.
 

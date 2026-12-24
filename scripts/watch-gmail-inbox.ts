@@ -7,7 +7,7 @@ dotenv.config({ path: ".env.local" });
 import { createClient } from "@supabase/supabase-js";
 
 const pollIntervalMs = Math.max(15, Number(process.env.GMAIL_POLL_INTERVAL_SECONDS || 60)) * 1000;
-const gmailQuery = process.env.GMAIL_INBOX_QUERY || "in:inbox newer_than:30d";
+const gmailQuery = process.env.GMAIL_INBOX_QUERY || "in:inbox label:Northwind-AI-Intake";
 const pageSize = 100;
 const maxPagesPerPoll = 10;
 

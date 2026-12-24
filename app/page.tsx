@@ -46,18 +46,28 @@ function DataError({ title, message }: { title: string; message: string }) {
   return <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3"><p className="text-xs font-semibold text-rose-800">{title}</p><p className="mt-1 break-words text-xs leading-5 text-rose-700">{message}</p></div>;
 }
 
-export default async function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<{ source?: string | string[] }> }) {
   await connection();
   const { supabase, staff } = await getStaffContext();
+  const showGmail = (await searchParams).source === "gmail";
+
+  const messageRows = supabase.from("inbound_messages").select("id,from_name,from_email,subject,body,received_at,status,assigned_to");
+  const messageQuery = showGmail ? messageRows.like("id", "GMAIL-%") : messageRows.not("id", "like", "GMAIL-%");
+  const approvalRows = supabase.from("approvals").select("id,message_id,status,draft_reply,internal_summary,proposed_items,total_amount,created_at,reviewer").eq("status", "pending");
+  const approvalQuery = showGmail ? approvalRows.like("message_id", "GMAIL-%") : approvalRows.not("message_id", "like", "GMAIL-%");
+  const messageCountRows = supabase.from("inbound_messages").select("id", { count: "exact", head: true });
+  const messageCountQuery = showGmail ? messageCountRows.like("id", "GMAIL-%") : messageCountRows.not("id", "like", "GMAIL-%");
+  const pendingCountRows = supabase.from("approvals").select("id", { count: "exact", head: true }).eq("status", "pending");
+  const pendingCountQuery = showGmail ? pendingCountRows.like("message_id", "GMAIL-%") : pendingCountRows.not("message_id", "like", "GMAIL-%");
 
   const [messagesResult, approvalsResult, ordersResult, productsResult, companiesResult, messageCountResult, pendingCountResult, orderCountResult, companyCountResult] = await Promise.all([
-    supabase.from("inbound_messages").select("id,from_name,from_email,subject,body,received_at,status,assigned_to").order("received_at", { ascending: false }).limit(6),
-    supabase.from("approvals").select("id,message_id,status,draft_reply,internal_summary,proposed_items,total_amount,created_at,reviewer").eq("status", "pending").order("created_at", { ascending: false }).limit(6),
+    messageQuery.order("received_at", { ascending: false }).limit(6),
+    approvalQuery.order("created_at", { ascending: false }).limit(6),
     supabase.from("orders").select("id,company_id,po_number,order_date,status,carrier,tracking_number,eta,total_amount").order("order_date", { ascending: false }).limit(6),
     supabase.from("products").select("sku,name,category,stock_qty,moq,unit,active").eq("active", true).order("stock_qty", { ascending: true }).limit(8),
     supabase.from("companies").select("id,name,industry,price_tier,account_status").order("name", { ascending: true }).limit(6),
-    supabase.from("inbound_messages").select("id", { count: "exact", head: true }),
-    supabase.from("approvals").select("id", { count: "exact", head: true }).eq("status", "pending"),
+    messageCountQuery,
+    pendingCountQuery,
     supabase.from("orders").select("id", { count: "exact", head: true }),
     supabase.from("companies").select("id", { count: "exact", head: true }).eq("account_status", "active"),
   ]);
@@ -103,7 +113,7 @@ export default async function Home() {
           <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Business metrics">{metrics.map((metric) => <article key={metric.label} className="rounded-xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"><p className="text-sm font-medium text-slate-500">{metric.label}</p><p className="mt-4 text-3xl font-semibold tracking-tight text-slate-900">{metric.value}</p><p className="mt-2 text-xs text-slate-400">{metric.detail}</p></article>)}</section>
 
           <section className="mt-8 grid gap-6 xl:grid-cols-[1.45fr_1fr]">
-            <article id="messages" className="rounded-xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6"><SectionTitle label="Customer operations" title="Recent messages" detail="Incoming requests from customer accounts." />{messages.length ? <div className="divide-y divide-slate-100">{messages.map((message) => <div key={message.id} className="py-4 first:pt-0 last:pb-0"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold text-slate-900">{message.from_name || message.from_email || "Unknown sender"}</p><Status value={message.status} /></div><p className="mt-1 text-sm font-medium text-slate-700">{message.subject || "No subject"}</p><p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500">{message.body || "No message body"}</p><div className="mt-2 flex items-center justify-between gap-3 text-[11px] text-slate-400"><span>{message.id}</span><span>{dateLabel(message.received_at)}</span></div></div>)}</div> : <Empty>{messagesResult.error ? "Messages could not be loaded. See the database warning above." : "No inbound messages found."}</Empty>}</article>
+            <article id="messages" className="rounded-xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6"><div className="flex flex-wrap items-end justify-between gap-3"><SectionTitle label={showGmail ? "Gmail intake" : "Customer operations"} title="Recent messages" detail={showGmail ? "Messages imported from your labeled Gmail intake." : "Incoming requests from the demo workspace."} /><Link href={showGmail ? "/#messages" : "/?source=gmail#messages"} className="mb-5 shrink-0 text-xs font-semibold text-[#24745e] hover:underline">{showGmail ? "Show demo history" : "Show Gmail intake"}</Link></div>{messages.length ? <div className="divide-y divide-slate-100">{messages.map((message) => <div key={message.id} className="py-4 first:pt-0 last:pb-0"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold text-slate-900">{message.from_name || message.from_email || "Unknown sender"}</p><Status value={message.status} /></div><p className="mt-1 text-sm font-medium text-slate-700">{message.subject || "No subject"}</p><p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500">{message.body || "No message body"}</p><div className="mt-2 flex items-center justify-between gap-3 text-[11px] text-slate-400"><span>{message.id}</span><span>{dateLabel(message.received_at)}</span></div></div>)}</div> : <Empty>{messagesResult.error ? "Messages could not be loaded. See the database warning above." : "No inbound messages found."}</Empty>}</article>
             <article id="approvals" className="rounded-xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6"><SectionTitle label="Human in the loop" title="Pending approvals" detail="AI-proposed actions awaiting staff review." />{approvals.length ? <div className="space-y-3">{approvals.map((approval) => <div key={approval.id} className="rounded-xl border border-slate-200 p-4"><div className="flex items-center justify-between gap-2"><p className="text-xs font-bold text-slate-800">{approval.id}</p><Status value={approval.status} /></div><Link href={`/approvals/${approval.id}`} className="mt-2 inline-block text-sm font-semibold text-[#24745e] hover:underline">Review message {approval.message_id} →</Link><p className="mt-1 line-clamp-3 text-xs leading-5 text-slate-500">{approval.internal_summary || approval.draft_reply || "No summary or draft is available."}</p><div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3"><span className="text-[11px] text-slate-400">{dateLabel(approval.created_at)}</span><div className="text-right"><p className="text-[10px] text-slate-400">Preliminary merchandise subtotal</p><p className="text-sm font-semibold text-slate-900">{money(approval.total_amount)}</p></div></div></div>)}</div> : <Empty>{approvalsResult.error ? "Approvals could not be loaded. See the database warning above." : "No pending approvals."}</Empty>}</article>
           </section>
 
