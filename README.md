@@ -16,14 +16,16 @@ An AI-assisted B2B operations workspace for a fictional wholesale distributor. T
 
 1. Run `npm install` (this installs the pinned SSR dependency and updates `package-lock.json`).
 2. Copy `.env.example` to `.env.local`.
-3. Set `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `GROQ_API_KEY`, and `NEXT_PUBLIC_SITE_URL` (for local development, `http://localhost:3000`).
-5. Ensure the SQL in `supabase/staff_auth_and_approval_review.sql` has been applied to the Supabase project.
+3. Set the Supabase, Groq, and site URL values. Configure the Gmail OAuth client ID, client secret, refresh token, and sender mailbox for the account that should send approved replies.
+4. Apply `supabase/staff_auth_and_approval_review.sql`, then `supabase/customer_approval_workflows.sql` to the Supabase project. The latter expects the existing Northwind tables, including `orders`, `order_items`, `products`, `contacts`, and `companies`.
 5. Start the dashboard with `npm run dev`.
 
 
 Keep `SUPABASE_SERVICE_ROLE_KEY` and `GROQ_API_KEY` server-side only. Never prefix either with `NEXT_PUBLIC_`, commit `.env.local`, or expose these values in browser code.
 
-The dashboard uses cookie-backed staff sessions and the publishable/anon key. The auth callback uses the service-role key only on the server to link a verified Supabase Auth email to an existing `staff_users` record with the same email. The AI processing script also uses the service-role key for server-side processing. The service role bypasses RLS and must never be exposed to browser code or untrusted callers. The SQL migration removes anonymous read access to inbound messages and approvals.
+The dashboard uses cookie-backed staff sessions and the publishable/anon key. The auth callback uses the service-role key only on the server to link a verified Supabase Auth email to an existing `staff_users` record with the same email. The AI processor and Gmail delivery helper also use server-side credentials. The service role bypasses RLS and must never be exposed to browser code or untrusted callers. The SQL migration removes anonymous read access to inbound messages and approvals.
+
+The Gmail OAuth refresh token must have the Gmail API `gmail.send` scope. Keep every Gmail OAuth value server-side; never add a `NEXT_PUBLIC_` prefix. Use a sender address authorized by the connected Gmail account.
 
 ## Seed data
 
@@ -46,12 +48,16 @@ The current pipeline:
 2. Sends the untrusted customer message and read-only context to Groq's `openai/gpt-oss-120b` model for strict-schema intent and entity extraction.
 3. Calculates tier pricing in application code. The model does not set prices or totals.
 4. Checks account status, product activity, MOQ, recorded stock and hazmat flags deterministically.
-5. Creates a pending approval with a draft response and internal review summary. It does not create an order, reserve inventory, issue a formal quote, or send an email.
+5. Creates a pending approval with a draft response, classified intent, proposed line items, and internal review summary. It does not create an order or send an email before staff approval.
 6. Records the agent run and audit event.
+
+When an authorized employee approves an RFQ, they can edit the proposed quantities and prices in the review form. The `review_approval` database function rechecks the customer account, current tier prices, product activity, MOQ, hazmat flag, and available stock under database locks. If checks pass, the same transaction creates the order and order items, decrements inventory, records the approval, and queues the approved reply. Non-RFQ approvals queue the reply without creating an order. Rejections do not send email. Product/account/pricing blockers leave the approval pending and do not change inventory.
+
+After the transaction commits, the server sends the queued reply through Gmail. If Gmail is unavailable or rejects the message, the order and inventory transaction remains committed and the email stays queued/failed for staff retry. If the Gmail API outcome is uncertain, the outbox marks it `unknown`; staff should check the mailbox before taking any retry action to avoid a duplicate customer email.
 
 Spam is marked ignored. Messages already processed or already associated with an approval are rejected to prevent duplicate processing. Freight charges, carrier acceptance, warehouse allocation, and delivery commitments remain unverified and require staff review.
 
-This is an initial local-development workflow, not a production-ready endpoint. Before exposing processing to a browser or deploying it, implement staff authentication, authorization, request throttling, and protected server-side execution.
+Message analysis remains a local CLI workflow, not a production-ready ingestion endpoint. Before automating inbox intake or deploying processing, implement a protected job runner, request throttling, and operational monitoring.
 
 ## Business-system design principles
 

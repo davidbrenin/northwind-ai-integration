@@ -11,16 +11,16 @@ revoke all on table public.approvals, public.inbound_messages from authenticated
 grant select on table public.approvals, public.inbound_messages to authenticated;
 do $$
 declare
-  table_name text;
+  current_table text;
   column_names text;
 begin
-  foreach table_name in array array['approvals', 'inbound_messages'] loop
+  foreach current_table in array array['approvals', 'inbound_messages'] loop
     select string_agg(format('%I', c.column_name), ', ' order by c.ordinal_position)
       into column_names
       from information_schema.columns c
-      where c.table_schema = 'public' and c.table_name = table_name;
+      where c.table_schema = 'public' and c.table_name = current_table;
     if column_names is not null then
-      execute format('revoke update (%s) on table public.%I from authenticated', column_names, table_name);
+      execute format('revoke update (%s) on table public.%I from authenticated', column_names, current_table);
     end if;
   end loop;
 end;

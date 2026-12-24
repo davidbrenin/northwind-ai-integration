@@ -65,10 +65,11 @@ begin
     end if;
 
     insert into public.approvals (
-      id, message_id, status, draft_reply, internal_summary, proposed_items, total_amount
+      id, message_id, intent, status, draft_reply, internal_summary, proposed_items, total_amount
     ) values (
       v_approval_id,
       p_message_id,
+      coalesce(nullif(p_approval->>'intent', ''), nullif(p_output #>> '{analysis,intent}', ''), 'other'),
       coalesce(p_approval->>'status', 'pending'),
       p_approval->>'draft_reply',
       p_approval->>'internal_summary',
