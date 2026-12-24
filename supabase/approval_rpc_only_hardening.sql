@@ -1,0 +1,99 @@
+-- Apply after staff_auth_and_approval_review.sql on databases where that script
+-- was already applied. Approval and message updates must go through the audited RPC.
+revoke all on table public.approvals, public.inbound_messages from authenticated;
+grant select on table public.approvals, public.inbound_messages to authenticated;
+
+-- Clear any column-level UPDATE grants that may have existed before this migration.
+do $$
+declare
+  table_name text;
+  column_names text;
+begin
+  foreach table_name in array array['approvals', 'inbound_messages'] loop
+    select string_agg(format('%I', c.column_name), ', ' order by c.ordinal_position)
+      into column_names
+      from information_schema.columns c
+      where c.table_schema = 'public' and c.table_name = table_name;
+    if column_names is not null then
+      execute format('revoke update (%s) on table public.%I from authenticated', column_names, table_name);
+    end if;
+  end loop;
+end;
+$$;
+
+drop policy if exists "reviewers can update pending approvals" on public.approvals;
+drop policy if exists "reviewers can update inbound messages" on public.inbound_messages;
+
+-- The RPC performs its own staff-role and pending-state checks. Definer rights
+-- let it make the paired updates without granting direct UPDATE to API callers.
+create or replace function public.review_approval(
+  p_approval_id text,
+  p_decision text,
+  p_draft_reply text,
+  p_review_notes text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_staff public.staff_users%rowtype;
+  v_approval public.approvals%rowtype;
+begin
+  if auth.uid() is null then raise exception 'authentication required'; end if;
+  if p_decision is null or p_decision not in ('approved', 'rejected') then raise exception 'invalid decision'; end if;
+  if length(trim(coalesce(p_draft_reply, ''))) = 0 then raise exception 'draft reply is required'; end if;
+
+  select * into v_staff
+  from public.staff_users
+  where auth_user_id = auth.uid();
+  if not found or v_staff.role not in ('owner', 'sales_manager') then
+    raise exception 'staff reviewer role required';
+  end if;
+
+  select * into v_approval
+  from public.approvals
+  where id = p_approval_id
+  for update;
+  if not found then raise exception 'approval not found'; end if;
+  if v_approval.status <> 'pending' then raise exception 'approval already reviewed'; end if;
+
+  update public.approvals
+  set status = p_decision,
+      draft_reply = trim(p_draft_reply),
+      reviewer = v_staff.id,
+      reviewed_at = now(),
+      review_notes = nullif(trim(coalesce(p_review_notes, '')), '')
+  where id = p_approval_id;
+
+  update public.inbound_messages
+  set status = 'processed'
+  where id = v_approval.message_id;
+
+  insert into public.audit_log(actor, action, entity_type, entity_id, payload)
+  values (
+    v_staff.id,
+    case when p_decision = 'approved' then 'approval_approved' else 'approval_rejected' end,
+    'approval',
+    p_approval_id,
+    jsonb_build_object(
+      'message_id', v_approval.message_id,
+      'previous_draft_reply', v_approval.draft_reply,
+      'reviewed_draft_reply', trim(p_draft_reply),
+      'review_notes', nullif(trim(coalesce(p_review_notes, '')), ''),
+      'decision', p_decision
+    )
+  );
+
+  return jsonb_build_object(
+    'approval_id', p_approval_id,
+    'status', p_decision,
+    'reviewer', v_staff.id
+  );
+end;
+$$;
+
+revoke all on function public.review_approval(text, text, text, text) from public;
+revoke all on function public.review_approval(text, text, text, text) from anon;
+grant execute on function public.review_approval(text, text, text, text) to authenticated;
