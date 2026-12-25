@@ -9,6 +9,7 @@ export async function submitApprovalReview(formData: FormData) {
   const decision = String(formData.get("decision") || "");
   const draft = String(formData.get("draft_reply") || "").trim();
   const notes = String(formData.get("review_notes") || "").trim();
+  const purchaseOrderNumber = String(formData.get("purchase_order_number") || "").trim();
   if (!id || !["approved", "rejected"].includes(decision) || !draft) redirect(`/approvals/${encodeURIComponent(id)}?error=invalid`);
   const itemCount = decision === "approved" ? Number(formData.get("item_count") || 0) : 0;
   if (!Number.isInteger(itemCount) || itemCount < 0 || itemCount > 50) redirect(`/approvals/${encodeURIComponent(id)}?error=invalid`);
@@ -32,6 +33,7 @@ export async function submitApprovalReview(formData: FormData) {
     p_draft_reply: draft,
     p_review_notes: notes || null,
     p_proposed_items: proposedItems,
+    p_purchase_order_number: purchaseOrderNumber || null,
   });
   if (error) {
     const manualReview = error.message.startsWith("manual review required:");

@@ -65,7 +65,7 @@ begin
     end if;
 
     insert into public.approvals (
-      id, message_id, intent, status, draft_reply, internal_summary, proposed_items, total_amount
+      id, message_id, intent, status, draft_reply, internal_summary, proposed_items, total_amount, purchase_order_number
     ) values (
       v_approval_id,
       p_message_id,
@@ -74,7 +74,8 @@ begin
       p_approval->>'draft_reply',
       p_approval->>'internal_summary',
       coalesce(p_approval->'proposed_items', '[]'::jsonb),
-      nullif(p_approval->>'total_amount', '')::numeric
+      nullif(p_approval->>'total_amount', '')::numeric,
+      nullif(trim(p_approval->>'purchase_order_number'), '')
     );
   elsif p_message_status = 'processed' then
     raise exception 'processed customer messages require an approval record';

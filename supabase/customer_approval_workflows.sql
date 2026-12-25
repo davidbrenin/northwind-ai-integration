@@ -25,17 +25,14 @@ drop policy if exists "reviewers can update pending approvals" on public.approva
 drop policy if exists "reviewers can update inbound messages" on public.inbound_messages;
 
 alter table public.approvals
-  add column if not exists intent text not null default 'other';
+  add column if not exists intent text not null default 'other',
+  add column if not exists purchase_order_number text;
 
 do $$
 begin
-  if not exists (
-    select 1 from pg_constraint
-    where conrelid = 'public.approvals'::regclass and conname = 'approvals_intent_check'
-  ) then
-    alter table public.approvals add constraint approvals_intent_check
-      check (intent in ('rfq', 'order_status', 'returns', 'policy_question', 'complaint', 'spam', 'other'));
-  end if;
+  alter table public.approvals drop constraint if exists approvals_intent_check;
+  alter table public.approvals add constraint approvals_intent_check
+    check (intent in ('rfq', 'purchase_order', 'order_status', 'returns', 'policy_question', 'complaint', 'spam', 'other'));
 end;
 $$;
 
@@ -44,7 +41,7 @@ update public.approvals a
 set intent = r.output #>> '{analysis,intent}'
 from public.agent_runs r
 where r.output->>'approval_id' = a.id
-  and r.output #>> '{analysis,intent}' in ('rfq', 'order_status', 'returns', 'policy_question', 'complaint', 'spam', 'other');
+  and r.output #>> '{analysis,intent}' in ('rfq', 'purchase_order', 'order_status', 'returns', 'policy_question', 'complaint', 'spam', 'other');
 
 -- Seed/demo RFQs predate agent-run output and can be recognized by their subject.
 update public.approvals a
@@ -83,12 +80,14 @@ create policy "staff can read customer email outbox"
 
 drop function if exists public.review_approval(text, text, text, text);
 drop function if exists public.review_approval(text, text, text, text, jsonb);
+drop function if exists public.review_approval(text, text, text, text, jsonb, text);
 create function public.review_approval(
   p_approval_id text,
   p_decision text,
   p_draft_reply text,
   p_review_notes text,
-  p_proposed_items jsonb
+  p_proposed_items jsonb,
+  p_purchase_order_number text default null
 )
 returns jsonb
 language plpgsql
@@ -142,7 +141,7 @@ begin
       raise exception 'manual review required: customer email address is missing or invalid';
     end if;
 
-    if v_approval.intent = 'rfq' then
+    if v_approval.intent in ('rfq', 'purchase_order') then
       select count(distinct c.company_id)::integer, min(c.company_id)
       into v_contact_count, v_company.id
       from public.contacts c
@@ -156,10 +155,10 @@ begin
         raise exception 'manual review required: customer account is missing or inactive';
       end if;
       if jsonb_typeof(v_proposed_items) is distinct from 'array' then
-        raise exception 'manual review required: RFQ line items are malformed';
+        raise exception 'manual review required: quote or order line items are malformed';
       end if;
       if jsonb_array_length(v_proposed_items) = 0 or jsonb_array_length(v_proposed_items) > 50 then
-        raise exception 'manual review required: RFQ has no complete priced line items';
+        raise exception 'manual review required: quote or order has no complete priced line items';
       end if;
 
       -- Lock products in stable order to avoid deadlocks when orders overlap.
@@ -206,13 +205,13 @@ begin
         if v_product.active is distinct from true then
           raise exception 'manual review required: SKU % is inactive', v_sku;
         end if;
-        if coalesce(v_product.hazmat, false) then
+        if v_approval.intent = 'purchase_order' and coalesce(v_product.hazmat, false) then
           raise exception 'manual review required: SKU % requires hazardous-goods review', v_sku;
         end if;
-        if v_product.moq is null or v_qty < v_product.moq then
+        if v_approval.intent = 'purchase_order' and (v_product.moq is null or v_qty < v_product.moq) then
           raise exception 'manual review required: SKU % is below its minimum order quantity', v_sku;
         end if;
-        if v_product.stock_qty is null or v_qty > v_product.stock_qty then
+        if v_approval.intent = 'purchase_order' and (v_product.stock_qty is null or v_qty > v_product.stock_qty) then
           raise exception 'manual review required: SKU % exceeds current inventory', v_sku;
         end if;
         v_current_price := v_product.account_unit_price;
@@ -225,23 +224,28 @@ begin
       end loop;
 
       if v_items_count = 0 then
-        raise exception 'manual review required: RFQ has no priced line items';
+        raise exception 'manual review required: quote or order has no priced line items';
       end if;
 
-      v_order_id := 'ORD-AI-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12));
-      insert into public.orders (id, company_id, order_date, status, total_amount, notes)
-      values (v_order_id, v_company.id, current_date, 'processing', v_order_total,
-        'Created from approved AI RFQ ' || v_approval.id || ' for message ' || v_approval.message_id);
+      if v_approval.intent = 'purchase_order' then
+        if coalesce(trim(p_purchase_order_number), trim(v_approval.purchase_order_number), '') = '' then
+          raise exception 'manual review required: confirmed customer purchase order number is required';
+        end if;
+        v_order_id := 'ORD-AI-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12));
+        insert into public.orders (id, company_id, po_number, order_date, status, total_amount, notes)
+        values (v_order_id, v_company.id, coalesce(nullif(trim(p_purchase_order_number), ''), trim(v_approval.purchase_order_number)), current_date, 'processing', v_order_total,
+          'Created from approved customer purchase order, approval ' || v_approval.id || ' for message ' || v_approval.message_id);
 
-      for v_item in select value from jsonb_array_elements(v_proposed_items) loop
-        v_sku := upper(trim(v_item->>'sku'));
-        v_qty := coalesce(v_item->>'quantity', v_item->>'qty')::integer;
-        v_submitted_price := (v_item->>'unit_price')::numeric;
-        v_line_total := round(v_qty * v_submitted_price, 2);
-        insert into public.order_items (order_id, sku, quantity, unit_price, line_total)
-        values (v_order_id, v_sku, v_qty, v_submitted_price, v_line_total);
-        update public.products set stock_qty = stock_qty - v_qty where sku = v_sku;
-      end loop;
+        for v_item in select value from jsonb_array_elements(v_proposed_items) loop
+          v_sku := upper(trim(v_item->>'sku'));
+          v_qty := coalesce(v_item->>'quantity', v_item->>'qty')::integer;
+          v_submitted_price := (v_item->>'unit_price')::numeric;
+          v_line_total := round(v_qty * v_submitted_price, 2);
+          insert into public.order_items (order_id, sku, quantity, unit_price, line_total)
+          values (v_order_id, v_sku, v_qty, v_submitted_price, v_line_total);
+          update public.products set stock_qty = stock_qty - v_qty where sku = v_sku;
+        end loop;
+      end if;
     end if;
 
     insert into public.customer_email_outbox (approval_id, recipient, subject, body)
@@ -258,8 +262,9 @@ begin
   update public.approvals
   set status = p_decision,
       draft_reply = trim(p_draft_reply),
-      proposed_items = case when p_decision = 'approved' and v_approval.intent = 'rfq' then v_proposed_items else proposed_items end,
-      total_amount = case when p_decision = 'approved' and v_approval.intent = 'rfq' then v_order_total else total_amount end,
+      proposed_items = case when p_decision = 'approved' and v_approval.intent in ('rfq', 'purchase_order') then v_proposed_items else proposed_items end,
+      total_amount = case when p_decision = 'approved' and v_approval.intent in ('rfq', 'purchase_order') then v_order_total else total_amount end,
+      purchase_order_number = case when v_approval.intent = 'purchase_order' then coalesce(nullif(trim(p_purchase_order_number), ''), v_approval.purchase_order_number) else purchase_order_number end,
       reviewer = v_staff.id,
       reviewed_at = now(),
       review_notes = nullif(trim(coalesce(p_review_notes, '')), '')
@@ -293,8 +298,8 @@ begin
 end;
 $$;
 
-revoke all on function public.review_approval(text, text, text, text, jsonb) from public, anon;
-grant execute on function public.review_approval(text, text, text, text, jsonb) to authenticated;
+revoke all on function public.review_approval(text, text, text, text, jsonb, text) from public, anon;
+grant execute on function public.review_approval(text, text, text, text, jsonb, text) to authenticated;
 
 -- Preserve the classified intent generated by the AI processor.
 create or replace function public.finalize_ai_message_processing(
@@ -335,12 +340,13 @@ begin
     if p_approval->>'message_id' is distinct from p_message_id then raise exception 'approval message id does not match finalization message'; end if;
     v_approval_id := p_approval->>'id';
     if coalesce(v_approval_id, '') = '' then raise exception 'approval id is required'; end if;
-    insert into public.approvals (id, message_id, intent, status, draft_reply, internal_summary, proposed_items, total_amount)
+    insert into public.approvals (id, message_id, intent, status, draft_reply, internal_summary, proposed_items, total_amount, purchase_order_number)
     values (
       v_approval_id, p_message_id,
       coalesce(nullif(p_approval->>'intent', ''), nullif(p_output #>> '{analysis,intent}', ''), 'other'),
       coalesce(p_approval->>'status', 'pending'), p_approval->>'draft_reply', p_approval->>'internal_summary',
-      coalesce(p_approval->'proposed_items', '[]'::jsonb), nullif(p_approval->>'total_amount', '')::numeric
+      coalesce(p_approval->'proposed_items', '[]'::jsonb), nullif(p_approval->>'total_amount', '')::numeric,
+      nullif(trim(p_approval->>'purchase_order_number'), '')
     );
   elsif p_message_status = 'processed' then
     raise exception 'processed customer messages require an approval record';
