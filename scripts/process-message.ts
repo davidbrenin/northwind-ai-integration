@@ -214,6 +214,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
     catalogOptions: any[];
     blockers: string[];
     merchandiseTotal: number | null;
+    verifiedOrderStatuses: Array<Record<string, unknown>>;
   }) {
     const context = {
       customer_name: input.sender || null,
@@ -242,6 +243,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
         operational_note: item.note,
       })),
       preliminary_merchandise_subtotal: input.merchandiseTotal,
+      verified_order_statuses: input.verifiedOrderStatuses,
       review_items_that_must_be_disclosed_or_clarified: input.blockers,
     };
 
@@ -251,6 +253,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       "Use only the verified facts in the supplied JSON. Do not invent or infer prices, products, stock, addresses, freight, taxes, carrier availability, delivery dates, appointments, approvals, or commitments.",
       ...(input.catalogOptions.length ? ["Do not state or infer product specifications, product availability, prices, minimum order quantities, stock, lead times, or product comparisons. The application will append a verified catalogue section after your text. Keep your reply to a brief acknowledgement and non-product follow-up questions; do not create a product-details section or repeat catalogue facts."] : []),
       "Answer the customer's questions directly where verified information exists.",
+      "For order-status questions, use only verified_order_statuses. Give the order number and recorded status. Include tracking, carrier, or ETA only when supplied. If the list is empty, explain that the order could not be matched to this account and ask the customer to confirm the order number. Do not promise a delivery date.",
       "Exact SKU matches are authoritative catalogue lookups and must be addressed even when the product is inactive. For active exact-SKU matches, answer with the supplied account-tier price, MOQ, recorded stock, and lead time. For inactive or discontinued products, clearly state that the product is unavailable for new orders; do not present its stored price, MOQ, stock, or lead-time fields as an available offer or promise. If an inactive product has a supplied description identifying it as discontinued, use that fact.", 
       "When verified catalogue options are supplied for product categories the customer mentioned without exact SKUs, proactively present the relevant active options. For each option, show product name, SKU, pack size, account-tier unit price, minimum order quantity, recorded stock snapshot, and typical lead time when supplied. Group options by category and do not describe them as a final quote or reserved stock.",
       "For catalogue options, use the supplied pack_size description and unit exactly as given. Do not invent additional sizes, brands, specifications, or pricing ranges. Ask the customer to choose the suitable options and provide quantities.",
@@ -558,6 +561,32 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
 
     try {
       const { analysis, usage } = await analyzeMessage(message);
+      let verifiedOrderStatuses: Array<Record<string, unknown>> = [];
+      let orderLookupNote: string | null = null;
+      if (analysis.intent === "order_status" && company) {
+        const requestedOrderIds = [...(message.body ?? "").matchAll(/\bORD-[A-Z0-9-]+\b/gi)]
+          .map((match) => match[0].toUpperCase());
+        if (requestedOrderIds.length) {
+          const { data: orders, error: ordersError } = await supabase
+            .from("orders")
+            .select("id,order_date,status,carrier,tracking_number,eta,total_amount")
+            .eq("company_id", company.id)
+            .in("id", [...new Set(requestedOrderIds)]);
+          if (ordersError) throw ordersError;
+          const orderIds = (orders ?? []).map((order) => order.id);
+          const { data: orderItems, error: orderItemsError } = orderIds.length
+            ? await supabase.from("order_items").select("order_id,sku,quantity,unit_price,line_total").in("order_id", orderIds)
+            : { data: [], error: null };
+          if (orderItemsError) throw orderItemsError;
+          verifiedOrderStatuses = (orders ?? []).map((order) => ({
+            ...order,
+            items: (orderItems ?? []).filter((item) => item.order_id === order.id),
+          }));
+          if (!verifiedOrderStatuses.length) {
+            orderLookupNote = "The order number in the customer's message did not match an order on this customer account. Confirm the order number before giving a status.";
+          }
+        }
+      }
       const explicitExtraction = extractExplicitItems(message.body ?? "");
       const sortItems = (items: { sku: string; quantity: number }[]) =>
         [...items].sort((a, b) => a.sku.localeCompare(b.sku) || a.quantity - b.quantity);
@@ -582,6 +611,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
       const pricedItems: any[] = [];
       let total = 0;
       let subtotalIsReliable = Boolean(company && company.account_status === "active" && company.price_tier);
+      if (orderLookupNote) blockers.push(orderLookupNote);
 
       if (!company) {
         blockers.push("Sender email did not match a known customer contact. Confirm the customer account before using account pricing.");
@@ -718,6 +748,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !GROQ_API_KEY) {
           catalogOptions,
           blockers,
           merchandiseTotal,
+          verifiedOrderStatuses,
         });
         draftReply = replyResult.draft;
         replyUsage = replyResult.usage;
